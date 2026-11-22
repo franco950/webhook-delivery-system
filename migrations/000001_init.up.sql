@@ -13,15 +13,13 @@ create table resource(
     id varchar not null primary key,
     merchantid varchar not null,
     resourcetype varchar not null,
+    -- the second half of the event type (payment.captured -> captured)
     resourcestate varchar not null check (resourcestate in (
-        -- payments (pay_)
-        'authorized', 'captured', 'failed',
-        'refund_pending', 'refunded',
-        'disputed', 'dispute_won', 'dispute_lost',
-        -- subscriptions (sub_)
-        'active', 'cancelled',
-        -- payouts (po_)
-        'paid'
+        'authorized', 'captured', 'failed',   -- payment.*
+        'created', 'settled',                  -- refund.*
+        'opened', 'won', 'lost',               -- dispute.*
+        'renewed', 'cancelled',                -- subscription.*
+        'paid'                                 -- payout.*
     ))
 
 );
@@ -38,12 +36,13 @@ handled boolean not null default(false)
 
 create table delivery(
 id uuid not null primary key default gen_random_uuid(),
-eventid varchar unique not null references event,
+eventid varchar not null references event,
 endpointid varchar not null references endpoint,
 resourceid varchar not null references resource,
 state varchar not null default 'queued' check (state in ('queued','delivering','successful','retry_wait','parked','cancelled')),
 retryat timestamptz,
-attemptcount integer not null default(0)
+attemptcount integer not null default(0),
+unique (eventid, endpointid)
 );
 
 create table attempt(
