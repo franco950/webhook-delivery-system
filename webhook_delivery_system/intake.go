@@ -27,7 +27,9 @@ func ReceiveEvents(eventchannel <-chan event, done chan struct{}) {
 		for _, v := range Subscriptions[eventData.id] {
 
 			x := endpointmap[v]
-			newdelivery := &delivery{newid, bornat, eventData.resourceID, eventData.message, eventData.id, []attempt{}, time.Time{}, atomic.Bool{}}
+			newdelivery := &delivery{id: newid, eventbornat: bornat, endpointid: x.id, resourceID: eventData.resourceID,
+				message: eventData.message, eventid: eventData.id, attempts: []attempt{}, retryAt: time.Time{},
+				trydone: atomic.Bool{}}
 
 			if len(x.queue) < configs.endpointcap/2 {
 

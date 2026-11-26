@@ -63,7 +63,8 @@ type endpoint struct {
 	parked         []*delivery
 	lanecount      atomic.Int32
 	consecfailures atomic.Int32
-	ratelimit      atomic.Int32
+	registeredrate atomic.Int32
+	ratelimit      atomic.Int32 //learnedrate
 	probeactive    atomic.Bool
 	inflightcount  atomic.Int64
 	tokenchan      chan int32
@@ -113,6 +114,7 @@ type delivery struct {
 	resourceID  string
 	message     string
 	eventid     string
+	endpointid  string
 	attempts    []attempt
 	retryAt     time.Time
 	trydone     atomic.Bool
