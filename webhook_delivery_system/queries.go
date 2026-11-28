@@ -81,13 +81,14 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 
 	eventmap := make(map[string]eventwithtime)
 	deliverymap := make(map[string]*delivery)
-	var newids []string
+
+	eventids := []string{}
 	tx, err := pgxdb.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	query0 := "SELECT id,merchantid,resourceid,message,eventbornat FROM event WHERE handled=false"
+	query0 := "SELECT id,merchantid,resourceid,eventtype,eventbornat FROM event WHERE handled=false"
 	rows0, err := pgxdb.pool.Query(ctx, query0)
 	if err != nil {
 		return nil, err
@@ -99,6 +100,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 		if err := rows0.Scan(&newevent.id, &newevent.merchantID, &newevent.resourceID, &newevent.message, &newevent.eventbornat); err != nil {
 			return nil, err
 		}
+		eventids = append(eventids, newevent.id)
 		allevents = append(allevents, newevent)
 	}
 
@@ -119,8 +121,6 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 				query2 := "INSERT INTO delivery(eventid,endpointid,resourceid) VALUES($1,$2,$3)"
 				if _, err := tx.Exec(ctx, query2, event.id, oneid, event.resourceID); err != nil {
 					return nil, err
-				} else {
-					newids = append(newids, oneid)
 				}
 
 			}
@@ -129,7 +129,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 
 	}
 	query3 := "UPDATE event set handled=true WHERE id=ANY($1)"
-	if _, err := tx.Exec(ctx, query3, newids); err != nil {
+	if _, err := tx.Exec(ctx, query3, eventids); err != nil {
 		return nil, err
 	}
 	if txerr := tx.Commit(ctx); txerr != nil {
@@ -137,7 +137,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 	}
 
 	var deliveries []*delivery
-	query4 := "SELECT id,eventid,endpointid,resourceid,retryat,attemptcount FROM delivery WHERE state='queued' and NOT (id = ANY($1))"
+	query4 := "SELECT id,eventid,endpointid,resourceid FROM delivery WHERE state='queued' and NOT (id = ANY($1))"
 
 	rows4, err := pgxdb.pool.Query(ctx, query4, deliveryids)
 	if err != nil {
@@ -145,12 +145,13 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 	}
 	defer rows4.Close()
 	for rows4.Next() {
+
 		var newdelivery delivery
-		if err := rows4.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID, &newdelivery.retryAt); err != nil {
+		if err := rows4.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID, time.Time{}); err != nil {
 			return nil, err
 		}
 		newdelivery.eventbornat = eventmap[newdelivery.eventid].eventbornat
-		newdelivery.message = eventmap[newdelivery.id].message
+		newdelivery.message = eventmap[newdelivery.eventid].message
 		newdelivery.trydone.Store(false)
 
 		deliverymap[newdelivery.id] = &newdelivery
@@ -158,8 +159,8 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 	if err := rows4.Err(); err != nil {
 		return nil, err
 	}
-	query5 := "SELECT id,deliveryid,attempttime,error,statuscode,durationms FROM atttempt WHERE deliveryid in ($1) and NOT (id = ANY($2))"
-	var includelist []string
+	query5 := "SELECT id,deliveryid,attempttime,error,statuscode,durationms FROM attempt WHERE deliveryid = ANY($1) and NOT (deliveryid = ANY($2))"
+	includelist := []string{}
 	for _, delivery := range deliverymap {
 		includelist = append(includelist, delivery.id)
 	}
@@ -221,11 +222,12 @@ func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, 
 }
 func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*endpoint) {
 	check := time.NewTicker(60 * time.Second)
+	defer check.Stop()
 	for {
 
 		var pollerr error
 		var deliveries []*delivery
-		var activedeliveries []string //to be retrieved
+		activedeliveries := []string{} //to be retrieved
 		select {
 		case <-notify:
 
@@ -246,7 +248,7 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 			ep.queue <- delivery
 		}
 	}
-	check.Stop()
+
 }
 func (pgxdb *Postgres) NewEndpoint(endpoint *endpoint)                 {}
 func (pgxdb *Postgres) NewDelivery(delivery *delivery)                 {}
