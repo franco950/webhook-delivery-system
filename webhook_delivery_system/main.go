@@ -109,6 +109,8 @@ func logdrain() {
 
 }
 
+var activedeliveries []string
+
 func main() {
 	go http.ListenAndServe("localhost:6060", nil)
 
@@ -117,8 +119,6 @@ func main() {
 	custom.IdleConnTimeout = 10 * time.Second
 
 	//endpointcount := 0
-	// .env sits at the repo root, one level up from where `go run .` is started.
-	// Variables already set in the shell win; a missing file is fine if they are.
 	if err := godotenv.Load("../.env"); err != nil {
 		log.Println("no ../.env loaded:", err)
 	}
@@ -139,7 +139,10 @@ func main() {
 	done := make(chan struct{})
 
 	waiter := &sync.WaitGroup{}
-	go Generate()
+
+	go Generate(pgxdb, context.Background())
+	go pgxdb.Listener(context.Background())
+	go pgxdb.Getdeliveries(context.Background(), activedeliveries, endpointmap)
 	go performancetracker(metrics)
 	go gomanager(gologs, done, waiter)
 	go endpointlogger(endpointlogs, done, waiter)

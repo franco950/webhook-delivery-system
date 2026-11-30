@@ -277,6 +277,7 @@ func (endpoint *endpoint) deliver(current *delivery, lastrelease time.Time) time
 		metrics <- row
 
 		return lastrelease
+		pgxdb.Updatedelivery(delivery)
 
 	}
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/csv"
 	"io"
 	"os"
@@ -70,28 +71,34 @@ func readevents() {
 
 }
 
-func Generate() {
+func Generate(pgxdb *Postgres, ctx context.Context) {
 
 	readevents()
 	start := time.Now()
 
 	for range len(holdingchannel) {
+
 		one := <-holdingchannel
 		when := start.Add(time.Duration(one.at * int(time.Millisecond)))
 		now := time.Now()
+		var ingesterr error
 		if when.Before(now) {
-			EventChannel <- one.event
+			ingesterr = pgxdb.IngestData(ctx, now, one.event)
+
+			//EventChannel <- one.event
 		} else {
 			time.Sleep(time.Until(when))
-			EventChannel <- one.event
+			ingesterr = pgxdb.IngestData(ctx, now, one.event)
+
 		}
+		if ingesterr != nil {
 
-		//to avoid blocking
-		select {
-		case <-one.event.response:
+			newlog := responselog{time.Now(), one.event.id, one.event.merchantID, ingesterr.Error()}
+			responsechan <- newlog
 
-		default:
-
+		} else {
+			newlog := responselog{time.Now(), one.event.id, one.event.merchantID, "success"}
+			responsechan <- newlog
 		}
 
 	}

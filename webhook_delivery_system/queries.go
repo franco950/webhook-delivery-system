@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -263,14 +264,15 @@ func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, 
 	return endpointmap, nil
 
 }
-func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*endpoint) {
+func (pgxdb *Postgres) Getdeliveries(ctx context.Context, activedeliveries []string, endpoints map[string]*endpoint) {
 	check := time.NewTicker(60 * time.Second)
 	defer check.Stop()
+	var newactive []string
 	for {
 
 		var pollerr error
 		var deliveries []*delivery
-		activedeliveries := []string{} //to be retrieved
+
 		select {
 		case <-notify:
 
@@ -281,19 +283,23 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 		}
 		deliveries, pollerr = pgxdb.PollData(ctx, activedeliveries)
 		if pollerr != nil {
-			//handle errors
+			log.Fatal(pollerr)
 		} else {
 
 			for _, delivery := range deliveries {
+				newactive = append(newactive, delivery.id)
 				ep, ok := endpoints[delivery.endpointid]
 				if ok == false {
-					//handle errors
+					log.Fatal("error getting a deivery inside getdeliveries")
 
 				} else {
 					ep.queue <- delivery
 				}
+				activedeliveries = append(activedeliveries, delivery.id)
 
 			}
+			activedeliveries = slices.Compact(activedeliveries)
+
 		}
 	}
 
@@ -303,8 +309,9 @@ func (pgxdb *Postgres) NewDelivery(delivery *delivery)                 {}
 func (pgxdb *Postgres) NewAttempt(attempt)                             {}
 func (pgxdb *Postgres) NewSubscription(event event, endpointid string) {}
 
-func (pgxdb *Postgres) Updatedelivery(delivery *delivery) {
-
+func (pgxdb *Postgres) Updatedelivery(delivery delivery, state string) {
+	query := "UPDATE delivery SET state='"
+	pgxdb.pool.QueryRow(context.Background(), query, delivery, state)
 }
 func (pgxdb *Postgres) UpdateResource(event event) {}
 
