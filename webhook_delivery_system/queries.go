@@ -256,6 +256,7 @@ func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, 
 
 		}
 		endpointmap[endpoint.id] = endpoint
+		endpoints = append(endpoints, endpoint)
 
 	}
 

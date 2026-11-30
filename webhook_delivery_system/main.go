@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/joho/godotenv"
 )
 
 func register(url string) *endpoint {
@@ -115,16 +117,16 @@ func main() {
 	custom.IdleConnTimeout = 10 * time.Second
 
 	//endpointcount := 0
+	// .env sits at the repo root, one level up from where `go run .` is started.
+	// Variables already set in the shell win; a missing file is fine if they are.
+	if err := godotenv.Load("../.env"); err != nil {
+		log.Println("no ../.env loaded:", err)
+	}
 	pgxdb := MyPostgresSetup()
 	newmap, err := pgxdb.GetEndpoints(context.Background())
 	endpointmap = newmap
 	if err != nil {
 		log.Fatal(err)
-	}
-
-	for _, v := range endpointmap {
-		endpoints = append(endpoints, v)
-
 	}
 
 	// for range Numendpoints {
