@@ -309,9 +309,9 @@ func (pgxdb *Postgres) NewDelivery(delivery *delivery)                 {}
 func (pgxdb *Postgres) NewAttempt(attempt)                             {}
 func (pgxdb *Postgres) NewSubscription(event event, endpointid string) {}
 
-func (pgxdb *Postgres) Updatedelivery(delivery delivery, state string) {
+func (pgxdb *Postgres) Updatedelivery(delivery *delivery, state string) {
 	query := "UPDATE delivery SET state='"
-	pgxdb.pool.QueryRow(context.Background(), query, delivery, state)
+	pgxdb.pool.QueryRow(context.Background(), query, delivery.id, state)
 }
 func (pgxdb *Postgres) UpdateResource(event event) {}
 
