@@ -1,30 +1,24 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"log"
 	"net/http"
 	_ "net/http/pprof"
 	"os/signal"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 func register(url string) *endpoint {
 
-	id := uuid.New()
-	newid := id.String()
+	// id := uuid.New()
+	newid := ""
 	lanemap := make(map[int]chan *delivery)
 	laneresources := make(map[int]chan *delivery)
-	for y := range configs.lanecount {
-		lanemap[int(y)] = make(chan *delivery, configs.endpointcap)
-		laneresources[int(y)] = make(chan *delivery, configs.retrychansize)
-
-	}
 
 	x := &endpoint{
 		id:             newid,
@@ -44,8 +38,6 @@ func register(url string) *endpoint {
 	x.ratelimit.Store(int32(configs.initratelimit))
 	x.resourcemap = make(map[string][]*delivery)
 	x.lanecount.Store(configs.lanecount)
-
-	endpointmap[newid] = x
 
 	for range configs.tokencount {
 		x.tokenchan <- 1
@@ -122,14 +114,25 @@ func main() {
 	custom.MaxIdleConns = 1000
 	custom.IdleConnTimeout = 10 * time.Second
 
-	endpointcount := 0
-
-	for range Numendpoints {
-		url := strconv.Itoa(endpointcount)
-		var endpoint1 = register("http://127.0.0.1:8080/" + url)
-		endpoints = append(endpoints, endpoint1)
-		endpointcount += 1
+	//endpointcount := 0
+	pgxdb := MyPostgresSetup()
+	newmap, err := pgxdb.GetEndpoints(context.Background())
+	endpointmap = newmap
+	if err != nil {
+		log.Fatal(err)
 	}
+
+	for _, v := range endpointmap {
+		endpoints = append(endpoints, v)
+
+	}
+
+	// for range Numendpoints {
+	// 	url := strconv.Itoa(endpointcount)
+	// 	var endpoint1 = register("http://127.0.0.1:8080/" + url)
+	// 	endpoints = append(endpoints, endpoint1)
+	// 	endpointcount += 1
+	// }
 
 	done := make(chan struct{})
 

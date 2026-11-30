@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -66,7 +67,11 @@ func (pgxdb *Postgres) Listener(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		notify <- 1
+		select {
+		case notify <- 1:
+		default:
+		}
+
 	}
 
 }
@@ -103,7 +108,9 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 		eventids = append(eventids, newevent.id)
 		allevents = append(allevents, newevent)
 	}
-
+	if err := rows0.Err(); err != nil {
+		return nil, err
+	}
 	for _, event := range allevents {
 		eventmap[event.id] = event
 
@@ -124,6 +131,9 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 				}
 
 			}
+		}
+		if err := rows1.Err(); err != nil {
+			return nil, err
 		}
 		rows1.Close()
 
@@ -147,7 +157,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 	for rows4.Next() {
 
 		var newdelivery delivery
-		if err := rows4.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID, time.Time{}); err != nil {
+		if err := rows4.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID); err != nil {
 			return nil, err
 		}
 		newdelivery.eventbornat = eventmap[newdelivery.eventid].eventbornat
@@ -159,21 +169,48 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 	if err := rows4.Err(); err != nil {
 		return nil, err
 	}
-	query5 := "SELECT id,deliveryid,attempttime,error,statuscode,durationms FROM attempt WHERE deliveryid = ANY($1) and NOT (deliveryid = ANY($2))"
+	query5 := "SELECT deliveryid,attempttime,error,statuscode,durationms FROM attempt WHERE deliveryid = ANY($1)"
 	includelist := []string{}
 	for _, delivery := range deliverymap {
 		includelist = append(includelist, delivery.id)
 	}
-	rows5, err := pgxdb.pool.Query(ctx, query5, includelist, deliveryids)
+	rows5, err := pgxdb.pool.Query(ctx, query5, includelist)
 	if err != nil {
 		return nil, err
 	}
 	defer rows5.Close()
 	for rows5.Next() {
-		var newattempt attempt
+
+		var status *int32
+		var duration *time.Duration
+		var timestamp *time.Time
+		var attempterr *string
+
 		var deliveryid string
-		rows5.Scan(nil, &deliveryid, newattempt.timestamp, newattempt.err, newattempt.status, newattempt.duration)
+
+		err := rows5.Scan(&deliveryid, &timestamp, &attempterr, &status, &duration)
+		if err != nil {
+			return nil, err
+		}
+		var newerr error
+		if attempterr != nil {
+			newerr = errors.New(*attempterr)
+		}
+		var newstatus int
+		if status != nil {
+			newstatus = int(*status)
+		}
+		var newduration time.Duration
+		if duration != nil {
+			newduration = *duration
+			newduration *= time.Millisecond
+		}
+		newattempt := attempt{timestamp: *timestamp, err: newerr, status: newstatus, duration: newduration}
+
 		deliverymap[deliveryid].attempts = append(deliverymap[deliveryid].attempts, newattempt)
+	}
+	if err := rows5.Err(); err != nil {
+		return nil, err
 	}
 	for _, delivery := range deliverymap {
 		deliveries = append(deliveries, delivery)
@@ -182,11 +219,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 }
 func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, error) {
 
-	deliverymap := make(map[string]*endpoint)
-
-	var endpoints []*endpoint
-
-	query := "SELECT  DISTINCT id,urlstring,lanecount,consecfailures,learnedrate,registeredrate,active,failmessage FROM endpoint WHERE active=true"
+	query := "SELECT   id,urlstring,lanecount,consecfailures,learnedrate,registeredrate FROM endpoint WHERE active=true ORDER BY id::int"
 	rows, err := pgxdb.pool.Query(ctx, query)
 	if err != nil {
 		return nil, err
@@ -194,30 +227,39 @@ func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, 
 	defer rows.Close()
 
 	for rows.Next() {
-		var endpoint endpoint
+		url := ""
+		var endpoint *endpoint = register(url)
 		var consecfailures int
-		var registeredrate int
-		var learnedrate int
+		var registeredrate *int32
+		var learnedrate *int32
 		var lanecount int
 		err := rows.Scan(&endpoint.id, &endpoint.url, &lanecount, &consecfailures, &learnedrate, &registeredrate)
 		if err != nil {
 			return nil, err
 		}
+
 		endpoint.consecfailures.Store(int32(consecfailures))
-		endpoint.lanecount.Store(int32(lanecount))
-		if learnedrate != 0 {
-			endpoint.ratelimit.Store(int32(learnedrate))
+
+		if lanecount != 0 {
+			endpoint.lanecount.Store(int32(lanecount))
 		}
-		endpoint.registeredrate.Store(int32(registeredrate))
+		if learnedrate != nil {
 
-		endpoints = append(endpoints, &endpoint)
+			endpoint.ratelimit.Store(*learnedrate)
+		}
+		if registeredrate != nil {
+			endpoint.registeredrate.Store(*registeredrate)
+		}
+		for y := range endpoint.lanecount.Load() {
+			endpoint.lanemap[int(y)] = make(chan *delivery, configs.endpointcap)
+			endpoint.laneresources[int(y)] = make(chan *delivery, configs.retrychansize)
+
+		}
+		endpointmap[endpoint.id] = endpoint
 
 	}
-	for _, endpoint := range endpoints {
-		deliverymap[endpoint.id] = endpoint
 
-	}
-	return deliverymap, nil
+	return endpointmap, nil
 
 }
 func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*endpoint) {
@@ -232,20 +274,25 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 		case <-notify:
 
 		case <-check.C:
+		case <-ctx.Done():
+			return
 
 		}
 		deliveries, pollerr = pgxdb.PollData(ctx, activedeliveries)
 		if pollerr != nil {
 			//handle errors
-		}
+		} else {
 
-		for _, delivery := range deliveries {
-			ep, ok := endpoints[delivery.endpointid]
-			if ok == false {
-				//handle errors
+			for _, delivery := range deliveries {
+				ep, ok := endpoints[delivery.endpointid]
+				if ok == false {
+					//handle errors
+
+				} else {
+					ep.queue <- delivery
+				}
 
 			}
-			ep.queue <- delivery
 		}
 	}
 
