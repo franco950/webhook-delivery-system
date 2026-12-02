@@ -71,7 +71,7 @@ func readevents() {
 
 }
 
-func Generate(pgxdb *Postgres, ctx context.Context) {
+func Generate(ctx context.Context) {
 
 	readevents()
 	start := time.Now()
@@ -79,16 +79,18 @@ func Generate(pgxdb *Postgres, ctx context.Context) {
 	for range len(holdingchannel) {
 
 		one := <-holdingchannel
+
 		when := start.Add(time.Duration(one.at * int(time.Millisecond)))
 		now := time.Now()
 		var ingesterr error
 		if when.Before(now) {
-			ingesterr = pgxdb.IngestData(ctx, now, one.event)
+
+			ingesterr = pgxdb.IngestData(ctx, time.Now(), one.event)
 
 			//EventChannel <- one.event
 		} else {
 			time.Sleep(time.Until(when))
-			ingesterr = pgxdb.IngestData(ctx, now, one.event)
+			ingesterr = pgxdb.IngestData(ctx, time.Now(), one.event)
 
 		}
 		if ingesterr != nil {

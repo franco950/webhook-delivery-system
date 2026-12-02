@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -78,7 +77,7 @@ func (pgxdb *Postgres) Listener(ctx context.Context) error {
 }
 
 // checks for all deliveries that need to be delivered
-func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*delivery, error) {
+func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	type eventwithtime struct {
 		event
 		eventbornat time.Time
@@ -94,7 +93,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	query0 := "SELECT id,merchantid,resourceid,eventtype,eventbornat FROM event WHERE handled=false"
+	query0 := "SELECT id,merchantid,resourceid,eventtype,eventbornat FROM event WHERE handled=false ORDER BY seq"
 	rows0, err := pgxdb.pool.Query(ctx, query0)
 	if err != nil {
 		return nil, err
@@ -148,9 +147,22 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 	}
 
 	var deliveries []*delivery
-	query4 := "SELECT id,eventid,endpointid,resourceid FROM delivery WHERE state='queued' and NOT (id = ANY($1))"
+	allowedstates := []string{delstatus.queued, delstatus.delivering, delstatus.retry_wait}
+	queuedstate := []string{delstatus.queued}
+	query4a := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
+	query4b := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
+	var query4 string
+	var args []string
+	if restartflag == true {
+		query4 = query4b
+		args = allowedstates
 
-	rows4, err := pgxdb.pool.Query(ctx, query4, deliveryids)
+	} else {
+		query4 = query4a
+		args = queuedstate
+
+	}
+	rows4, err := pgxdb.pool.Query(ctx, query4, args)
 	if err != nil {
 		return nil, err
 	}
@@ -164,15 +176,17 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 		newdelivery.eventbornat = eventmap[newdelivery.eventid].eventbornat
 		newdelivery.message = eventmap[newdelivery.eventid].message
 		newdelivery.trydone.Store(false)
+		deliveries = append(deliveries, &newdelivery)
 
 		deliverymap[newdelivery.id] = &newdelivery
 	}
 	if err := rows4.Err(); err != nil {
 		return nil, err
 	}
-	query5 := "SELECT deliveryid,attempttime,error,statuscode,durationms FROM attempt WHERE deliveryid = ANY($1)"
+	query5 := "SELECT deliveryid,attempttime,error,statuscode,durationms FROM attempt WHERE deliveryid = ANY($1);"
+
 	includelist := []string{}
-	for _, delivery := range deliverymap {
+	for _, delivery := range deliveries {
 		includelist = append(includelist, delivery.id)
 	}
 	rows5, err := pgxdb.pool.Query(ctx, query5, includelist)
@@ -209,13 +223,18 @@ func (pgxdb *Postgres) PollData(ctx context.Context, deliveryids []string) ([]*d
 		newattempt := attempt{timestamp: *timestamp, err: newerr, status: newstatus, duration: newduration}
 
 		deliverymap[deliveryid].attempts = append(deliverymap[deliveryid].attempts, newattempt)
+
 	}
 	if err := rows5.Err(); err != nil {
 		return nil, err
 	}
-	for _, delivery := range deliverymap {
-		deliveries = append(deliveries, delivery)
+	query6 := "UPDATE delivery set state='delivering' WHERE id = ANY($1);"
+	_, err = pgxdb.pool.Exec(ctx, query6, includelist)
+	if err != nil {
+		return nil, err
 	}
+
+	restartflag = false
 	return deliveries, nil
 }
 func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, error) {
@@ -264,7 +283,7 @@ func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, 
 	return endpointmap, nil
 
 }
-func (pgxdb *Postgres) Getdeliveries(ctx context.Context, activedeliveries []string, endpoints map[string]*endpoint) {
+func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*endpoint) {
 	check := time.NewTicker(60 * time.Second)
 	defer check.Stop()
 	var newactive []string
@@ -281,7 +300,7 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, activedeliveries []str
 			return
 
 		}
-		deliveries, pollerr = pgxdb.PollData(ctx, activedeliveries)
+		deliveries, pollerr = pgxdb.PollData(ctx)
 		if pollerr != nil {
 			log.Fatal(pollerr)
 		} else {
@@ -295,10 +314,8 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, activedeliveries []str
 				} else {
 					ep.queue <- delivery
 				}
-				activedeliveries = append(activedeliveries, delivery.id)
 
 			}
-			activedeliveries = slices.Compact(activedeliveries)
 
 		}
 	}
@@ -309,9 +326,12 @@ func (pgxdb *Postgres) NewDelivery(delivery *delivery)                 {}
 func (pgxdb *Postgres) NewAttempt(attempt)                             {}
 func (pgxdb *Postgres) NewSubscription(event event, endpointid string) {}
 
-func (pgxdb *Postgres) Updatedelivery(delivery *delivery, state string) {
-	query := "UPDATE delivery SET state='"
-	pgxdb.pool.QueryRow(context.Background(), query, delivery.id, state)
+func (pgxdb *Postgres) Updatedelivery(deliveryIds []string, state string) {
+	query := "UPDATE delivery SET state=$1 where id=ANY($2)"
+	_, err := pgxdb.pool.Exec(context.Background(), query, state, deliveryIds)
+	if err != nil {
+		log.Fatal(err)
+	}
 }
 func (pgxdb *Postgres) UpdateResource(event event) {}
 

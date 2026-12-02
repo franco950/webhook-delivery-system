@@ -10,6 +10,17 @@ import (
 	"time"
 )
 
+type deliverystate struct {
+	queued     string
+	delivering string
+	successful string
+	retry_wait string
+	parked     string
+	cancelled  string
+}
+
+var delstatus = deliverystate{"queued", "delivering", "successful", "retry_wait", "parked", "cancelled"}
+
 func (endpoint *endpoint) lane(lane, laneresource chan *delivery) {
 
 	var lastrelease time.Time = time.Now()
@@ -275,9 +286,10 @@ func (endpoint *endpoint) deliver(current *delivery, lastrelease time.Time) time
 
 		row := metric{current.id, current.eventid, current.eventbornat, endpoint.id, path.Base(endpoint.url), current.message, current.resourceID, att.timestamp, att.err, att.status, att.duration, current.retryAt, parking}
 		metrics <- row
+		deliverylist := []string{current.id}
+		pgxdb.Updatedelivery(deliverylist, delstatus.successful)
 
 		return lastrelease
-		pgxdb.Updatedelivery(delivery)
 
 	}
 
@@ -322,6 +334,8 @@ func (endpoint *endpoint) deliver(current *delivery, lastrelease time.Time) time
 				endpoint.resourcemap[current.resourceID] = append(endpoint.resourcemap[current.resourceID], current)
 			}
 			endpoint.mu.Unlock()
+			deliverylist := []string{current.id}
+			pgxdb.Updatedelivery(deliverylist, delstatus.retry_wait)
 
 		} else {
 			if len(current.attempts) >= configs.maxattempts {
@@ -331,6 +345,8 @@ func (endpoint *endpoint) deliver(current *delivery, lastrelease time.Time) time
 
 				parking = len(endpoint.parked)
 				endpoint.mu.Unlock()
+				deliverylist := []string{current.id}
+				pgxdb.Updatedelivery(deliverylist, delstatus.parked)
 
 			}
 		}
@@ -354,6 +370,8 @@ func (endpoint *endpoint) deliver(current *delivery, lastrelease time.Time) time
 		endpoint.parked = append(endpoint.parked, current)
 		parking = len(endpoint.parked)
 		endpoint.mu.Unlock()
+		deliverylist := []string{current.id}
+		pgxdb.Updatedelivery(deliverylist, delstatus.parked)
 
 		row := metric{current.id, current.eventid, current.eventbornat, endpoint.id, path.Base(endpoint.url), current.message, current.resourceID, att.timestamp, att.err, att.status, att.duration, current.retryAt, parking}
 		metrics <- row

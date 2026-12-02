@@ -109,7 +109,8 @@ func logdrain() {
 
 }
 
-var activedeliveries []string
+var pgxdb *Postgres
+var restartflag bool
 
 func main() {
 	go http.ListenAndServe("localhost:6060", nil)
@@ -122,7 +123,7 @@ func main() {
 	if err := godotenv.Load("../.env"); err != nil {
 		log.Println("no ../.env loaded:", err)
 	}
-	pgxdb := MyPostgresSetup()
+	pgxdb = MyPostgresSetup()
 	newmap, err := pgxdb.GetEndpoints(context.Background())
 	endpointmap = newmap
 	if err != nil {
@@ -140,9 +141,10 @@ func main() {
 
 	waiter := &sync.WaitGroup{}
 
-	go Generate(pgxdb, context.Background())
+	go Generate(context.Background())
 	go pgxdb.Listener(context.Background())
-	go pgxdb.Getdeliveries(context.Background(), activedeliveries, endpointmap)
+	restartflag = true
+	go pgxdb.Getdeliveries(context.Background(), endpointmap)
 	go performancetracker(metrics)
 	go gomanager(gologs, done, waiter)
 	go endpointlogger(endpointlogs, done, waiter)
