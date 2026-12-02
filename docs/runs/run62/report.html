@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>First Run Through Postgres</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{
+  color-scheme: light;
+  --plane:#f4f6f8; --surface:#fcfcfb; --surface-2:#eef1f4;
+  --ink:#0b0d0f; --ink-2:#4d545e; --muted:#858b95;
+  --grid:#e2e5ea; --axis:#c3c8d0; --rule:rgba(11,13,15,0.10);
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#7b5ee6; --s6:#c0407b;
+  --good:#0ca30c; --serious:#ec835a; --critical:#d03b3b; --good-ink:#006300;
+  --shadow:0 1px 2px rgba(11,13,15,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme: dark;
+    --plane:#0b0c0e; --surface:#1a1a19; --surface-2:#232427;
+    --ink:#ffffff; --ink-2:#c0c4cb; --muted:#868b93;
+    --grid:#2b2d31; --axis:#3a3d43; --rule:rgba(255,255,255,0.12);
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#9085e9; --s6:#d95a92;
+    --good-ink:#0ca30c; --shadow:none;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --plane:#0b0c0e; --surface:#1a1a19; --surface-2:#232427;
+  --ink:#ffffff; --ink-2:#c0c4cb; --muted:#868b93;
+  --grid:#2b2d31; --axis:#3a3d43; --rule:rgba(255,255,255,0.12);
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#9085e9; --s6:#d95a92;
+  --good-ink:#0ca30c; --shadow:none;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink);font-family:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1000px;margin:0 auto;padding:40px 24px 88px}
+.eyebrow{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.08;font-weight:600;letter-spacing:-.022em;margin:0 0 16px}
+.standfirst{font-size:18px;line-height:1.55;color:var(--ink-2);max-width:64ch;margin:0 0 28px}
+.runmeta{display:flex;flex-wrap:wrap;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-bottom:40px}
+.runmeta div{flex:1 1 130px;padding:12px 18px 12px 0;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;color:var(--ink-2)}
+.runmeta span{display:block;color:var(--muted);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:3px}
+section{margin-bottom:48px}
+h2{font-size:22px;font-weight:600;letter-spacing:-.016em;margin:0 0 8px}
+.lede{color:var(--ink-2);margin:0 0 20px;max-width:68ch}
+.panel{background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:22px 22px 16px;box-shadow:var(--shadow)}
+.panel+.panel{margin-top:18px}
+.panel-title{font-size:14.5px;font-weight:600;margin:0}
+.panel-note{font-size:12.5px;color:var(--muted);margin:2px 0 14px}
+.interp{margin:16px 0 0;padding:14px 0 0;border-top:1px solid var(--rule);font-size:14.5px;color:var(--ink-2);max-width:72ch}
+.interp strong{color:var(--ink);font-weight:600}
+.interp p{margin:0 0 10px}.interp p:last-child{margin:0}
+.checks{display:grid;gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+.check{background:var(--surface);display:grid;grid-template-columns:118px minmax(0,1fr);gap:16px;padding:14px 18px;align-items:start}
+.check h3{margin:0 0 3px;font-size:14.5px;font-weight:600}
+.check p{margin:0;font-size:13.5px;color:var(--ink-2);max-width:66ch}
+@media(max-width:560px){.check{grid-template-columns:1fr;gap:6px}}
+.chip{display:inline-flex;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;padding:3px 9px;border-radius:3px;border:1px solid currentColor;white-space:nowrap}
+.chip.pass{color:var(--good-ink)}.chip.fail{color:var(--critical)}.chip.part{color:var(--serious)}.chip.untested{color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin:0 0 12px;padding:0;list-style:none}
+.legend li{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-2)}
+.lk{width:16px;height:2px;border-radius:1px;flex:none}
+.lk.dash{background:repeating-linear-gradient(90deg,var(--ink-2) 0 4px,transparent 4px 7px)}
+.lk.dot{width:9px;height:9px;border-radius:50%}
+svg{display:block;width:100%;height:auto;overflow:visible}
+.chartbox{position:relative}
+.tt{position:absolute;pointer-events:none;opacity:0;transition:opacity .09s;background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:8px 10px;font-size:12px;min-width:150px;z-index:5;box-shadow:0 4px 14px rgba(0,0,0,.13)}
+.tt-h{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:5px}
+.tablescroll{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:right;padding:7px 12px 7px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:500}
+td{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+td:first-child{font-family:"IBM Plex Sans",sans-serif;color:var(--ink)}
+td.up{color:var(--good-ink)}td.down{color:var(--critical)}td.warn{color:var(--serious)}
+td.txt{font-family:"IBM Plex Sans",sans-serif;text-align:left;white-space:normal;min-width:220px}
+.ep-key{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:8px}
+ol.next{list-style:none;counter-reset:n;padding:0;margin:0;display:grid;gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+ol.next li{background:var(--surface);counter-increment:n;padding:14px 18px 14px 52px;position:relative}
+ol.next li:before{content:counter(n);position:absolute;left:18px;top:14px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;color:var(--muted);border:1px solid var(--rule);border-radius:3px;width:21px;height:21px;display:grid;place-items:center}
+ol.next h3{margin:0 0 3px;font-size:14.5px;font-weight:600}
+ol.next p{margin:0;font-size:13.5px;color:var(--ink-2);max-width:68ch}
+code{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.92em;background:var(--surface-2);padding:1px 5px;border-radius:3px}
+footer{border-top:1px solid var(--rule);padding-top:18px;color:var(--muted);font-size:12.5px;max-width:70ch}
+footer code{background:none;padding:0;color:var(--ink-2)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Run 62 · 2 Dec 2026 · Kifaru Pay · full scale · 1,142 endpoints · 15,000 events at 200/s · v2: events through PostgreSQL 18</p>
+  <h1>The First Run Through Postgres</h1>
+  <p class="standfirst">
+    Run 60's normal day again, but every event now goes through the database. The generator writes each event in a
+    transaction, a NOTIFY wakes the dispatcher, and the dispatcher fans the event out to deliveries, claims them and hands
+    them to the same lanes as v1. All 33,522 deliveries arrived, none twice, none out of order. The price is latency:
+    a merchant's first attempt now waits a median of 74 ms instead of half a millisecond.
+  </p>
+
+  <div class="runmeta">
+    <div><span>Events</span>15 000 @ 200/s for 75.0 s</div>
+    <div><span>Delivered</span>33,522 / 33,522</div>
+    <div><span>Duplicates · out of order</span>0 · 0</div>
+    <div><span>p99 first attempt, excl. ERPs</span>1.75 s</div>
+    <div><span>Ingest</span>15,000 commits, one at a time</div>
+    <div><span>Changed</span>v2 data path (vs run 60)</div>
+  </div>
+
+  <section>
+    <p class="eyebrow">What this run was for</p>
+    <h2>Does an event survive the trip through the database?</h2>
+    <p class="lede">The first end-to-end run of v2. The question is correctness, not speed: does every event arrive exactly once,
+    in order, with its message intact, when the only way from the generator to a lane is through PostgreSQL?</p>
+    <div class="checks">
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>Every event stored and handled</h3>
+        <p>15,000 of 15,000 ingest transactions committed. After the run, 0 events were left with <code>handled = false</code>
+        and 8,215 resource rows held each resource's latest state.</p></div></div>
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>Fan-out matches the trace</h3>
+        <p>The dispatcher created 33,522 delivery rows from the <code>subscriptions</code> table, exactly the trace's expected
+        count and run 60's. Every one ended in state <code>successful</code>; none were left <code>queued</code>, <code>delivering</code> or <code>retry_wait</code>.</p></div></div>
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>Order held through the database</h3>
+        <p>0 ordering violations across 12,610 pairs (per endpoint and resource, checked against the trace's sequence).
+        The chain that makes this work: events are ingested one transaction at a time, so a resource's events get <code>seq</code> in order; the poll
+        reads deliveries <code>ORDER BY event.seq</code>; and the result keeps that order into the endpoint queue.</p></div></div>
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>Exactly once, message intact</h3>
+        <p>0 duplicate successes. 1,050 failed attempts (979 5xx, 71 4xx) were all retried to success; run 60 had 1,039.
+        No attempt had an empty message or a zero <code>eventbornat</code>.</p></div></div>
+      <div class="check"><span class="chip part">◐ Slower</span><div><h3>Latency</h3>
+        <p>p99 first attempt for everything except the ERPs: 1.75 s (run 60: 0.88 s). Medians went from under a millisecond to
+        59 ms–115 ms. Expected for a first version; the cause is the dispatcher's poll, below.</p></div></div>
+      <div class="check"><span class="chip untested">Not tested</span><div><h3>Crash recovery, attempts, 3,000/s</h3>
+        <p>No restart happened mid-run, the <code>attempt</code> table is still empty (<code>NewAttempt</code> isn't written yet), and ingest is serial,
+        so the busiest-day rate hasn't been tried.</p></div></div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Arrivals and attempts</p>
+    <h2>Ingest kept pace with the trace</h2>
+    <p class="lede">One ingest transaction at a time was enough at 200 events a second: the generator's lag behind the trace stayed
+    at a median of 3 ms and a p99 of 197 ms (max 309 ms).</p>
+    <div class="panel">
+      <p class="panel-title">Events ingested and attempts started, per second</p>
+      <p class="panel-note">Attempts include every endpoint an event fans out to, and retries.</p>
+      <ul class="legend"><li><span class="lk" style="background:var(--s1)"></span>events committed</li><li><span class="lk" style="background:var(--s3)"></span>attempts started</li></ul>
+      <div class="chartbox"><svg viewBox="0 0 960 260" role="img" aria-label="events ingested and attempts started per second">
+<line x1="56" x2="948" y1="230.0" y2="230.0" style="stroke:var(--grid)" />
+<text x="48" y="234.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">0</text>
+<line x1="56" x2="948" y1="198.6" y2="198.6" style="stroke:var(--grid)" />
+<text x="48" y="202.6" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">100</text>
+<line x1="56" x2="948" y1="167.1" y2="167.1" style="stroke:var(--grid)" />
+<text x="48" y="171.1" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">200</text>
+<line x1="56" x2="948" y1="135.7" y2="135.7" style="stroke:var(--grid)" />
+<text x="48" y="139.7" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">300</text>
+<line x1="56" x2="948" y1="104.3" y2="104.3" style="stroke:var(--grid)" />
+<text x="48" y="108.3" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">400</text>
+<line x1="56" x2="948" y1="72.9" y2="72.9" style="stroke:var(--grid)" />
+<text x="48" y="76.9" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">500</text>
+<line x1="56" x2="948" y1="41.4" y2="41.4" style="stroke:var(--grid)" />
+<text x="48" y="45.4" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">600</text>
+<line x1="56" x2="948" y1="10.0" y2="10.0" style="stroke:var(--grid)" />
+<text x="48" y="14.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">700</text>
+<line x1="56.0" x2="56.0" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="56.0" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+0 s</text>
+<line x1="191.2" x2="191.2" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="191.2" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+25 s</text>
+<line x1="326.3" x2="326.3" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="326.3" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+50 s</text>
+<line x1="461.5" x2="461.5" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="461.5" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+75 s</text>
+<line x1="596.6" x2="596.6" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="596.6" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+100 s</text>
+<line x1="731.8" x2="731.8" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="731.8" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+125 s</text>
+<line x1="866.9" x2="866.9" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="866.9" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+150 s</text>
+<line x1="56" x2="948" y1="230" y2="230" style="stroke:var(--axis)" />
+<polyline points="58.7,178.8 64.1,155.5 69.5,167.1 74.9,167.1 80.3,167.1 85.7,167.1 91.1,167.1 96.5,167.1 102.0,167.1 107.4,167.1 112.8,167.1 118.2,167.1 123.6,167.1 129.0,167.1 134.4,167.1 139.8,167.1 145.2,167.5 150.6,166.8 156.0,167.1 161.4,167.1 166.8,167.1 172.2,167.1 177.6,167.1 183.0,167.1 188.4,167.5 193.9,166.8 199.3,167.5 204.7,166.8 210.1,167.1 215.5,167.1 220.9,167.1 226.3,167.5 231.7,166.8 237.1,167.5 242.5,167.1 247.9,166.8 253.3,167.1 258.7,167.1 264.1,167.1 269.5,167.1 274.9,167.1 280.4,167.1 285.8,167.1 291.2,167.1 296.6,168.1 302.0,166.2 307.4,167.5 312.8,166.8 318.2,167.1 323.6,167.1 329.0,167.1 334.4,167.1 339.8,167.5 345.2,166.8 350.6,167.1 356.0,167.1 361.4,167.8 366.8,179.1 372.3,154.6 377.7,167.1 383.1,167.1 388.5,167.1 393.9,167.1 399.3,167.1 404.7,167.1 410.1,167.1 415.5,167.1 420.9,167.1 426.3,167.1 431.7,167.1 437.1,167.1 442.5,167.1 447.9,167.1 453.3,167.1 458.8,167.1 464.2,230.0 469.6,230.0 475.0,230.0 480.4,230.0 485.8,230.0 491.2,230.0 496.6,230.0 502.0,230.0 507.4,230.0 512.8,230.0 518.2,230.0 523.6,230.0 529.0,230.0 534.4,230.0 539.8,230.0 545.2,230.0 550.7,230.0 556.1,230.0 561.5,230.0 566.9,230.0 572.3,230.0 577.7,230.0 583.1,230.0 588.5,230.0 593.9,230.0 599.3,230.0 604.7,230.0 610.1,230.0 615.5,230.0 620.9,230.0 626.3,230.0 631.7,230.0 637.2,230.0 642.6,230.0 648.0,230.0 653.4,230.0 658.8,230.0 664.2,230.0 669.6,230.0 675.0,230.0 680.4,230.0 685.8,230.0 691.2,230.0 696.6,230.0 702.0,230.0 707.4,230.0 712.8,230.0 718.2,230.0 723.6,230.0 729.1,230.0 734.5,230.0 739.9,230.0 745.3,230.0 750.7,230.0 756.1,230.0 761.5,230.0 766.9,230.0 772.3,230.0 777.7,230.0 783.1,230.0 788.5,230.0 793.9,230.0 799.3,230.0 804.7,230.0 810.1,230.0 815.6,230.0 821.0,230.0 826.4,230.0 831.8,230.0 837.2,230.0 842.6,230.0 848.0,230.0 853.4,230.0 858.8,230.0 864.2,230.0 869.6,230.0 875.0,230.0 880.4,230.0 885.8,230.0 891.2,230.0 896.6,230.0 902.0,230.0 907.5,230.0 912.9,230.0 918.3,230.0 923.7,230.0" fill="none" style="stroke:var(--s1);stroke-width:2;stroke-linejoin:round" />
+<polyline points="58.7,185.4 64.1,88.3 69.5,17.5 74.9,72.2 80.3,48.7 85.7,21.3 91.1,65.6 96.5,73.2 102.0,74.1 107.4,81.0 112.8,79.5 118.2,78.8 123.6,93.0 129.0,71.0 134.4,85.7 139.8,71.0 145.2,95.5 150.6,73.5 156.0,87.0 161.4,71.9 166.8,87.9 172.2,70.3 177.6,108.1 183.0,74.1 188.4,84.2 193.9,81.0 199.3,100.8 204.7,58.7 210.1,120.3 215.5,57.5 220.9,96.7 226.3,90.5 231.7,85.4 237.1,63.7 242.5,123.5 247.9,95.5 253.3,42.4 258.7,66.9 264.1,89.8 269.5,93.9 274.9,83.5 280.4,83.2 285.8,89.2 291.2,78.8 296.6,90.8 302.0,73.5 307.4,91.4 312.8,85.1 318.2,90.1 323.6,88.3 329.0,98.0 334.4,69.1 339.8,95.8 345.2,89.5 350.6,90.1 356.0,77.9 361.4,78.5 366.8,139.5 372.3,23.8 377.7,86.7 383.1,93.6 388.5,108.1 393.9,50.2 399.3,88.6 404.7,84.8 410.1,99.3 415.5,110.6 420.9,109.3 426.3,126.0 431.7,92.0 437.1,109.0 442.5,106.5 447.9,107.4 453.3,111.5 458.8,118.1 464.2,204.2 469.6,225.6 475.0,223.4 480.4,227.2 485.8,228.7 491.2,226.5 496.6,228.7 502.0,228.1 507.4,229.1 512.8,228.7 518.2,229.1 523.6,229.1 529.0,229.7 534.4,229.4 539.8,229.4 545.2,230.0 550.7,230.0 556.1,229.1 561.5,229.7 566.9,229.7 572.3,229.7 577.7,229.4 583.1,229.7 588.5,230.0 593.9,230.0 599.3,230.0 604.7,230.0 610.1,230.0 615.5,230.0 620.9,229.7 626.3,230.0 631.7,230.0 637.2,230.0 642.6,230.0 648.0,230.0 653.4,230.0 658.8,230.0 664.2,230.0 669.6,229.7 675.0,230.0 680.4,230.0 685.8,230.0 691.2,230.0 696.6,230.0 702.0,230.0 707.4,230.0 712.8,230.0 718.2,230.0 723.6,230.0 729.1,230.0 734.5,230.0 739.9,230.0 745.3,230.0 750.7,230.0 756.1,230.0 761.5,230.0 766.9,230.0 772.3,230.0 777.7,230.0 783.1,230.0 788.5,230.0 793.9,230.0 799.3,230.0 804.7,229.7 810.1,230.0 815.6,230.0 821.0,230.0 826.4,230.0 831.8,230.0 837.2,230.0 842.6,230.0 848.0,230.0 853.4,229.7 858.8,230.0 864.2,230.0 869.6,230.0 875.0,230.0 880.4,230.0 885.8,230.0 891.2,230.0 896.6,230.0 902.0,230.0 907.5,230.0 912.9,230.0 918.3,229.1 923.7,229.4" fill="none" style="stroke:var(--s3);stroke-width:1.6;stroke-linejoin:round" />
+</svg></div>
+      <div class="interp">
+        <p>The shape after t+75 s is the same as run 60: the shared-hosting retries, the ERPs' slow queue (last delivery t+99.6 s)
+        and <code>/0</code>'s outage (longest wait 94.0 s, then delivered in order). The database path changes when an attempt starts,
+        not what happens once it reaches a lane.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Latency</p>
+    <h2>Events wait for the poll, not for the endpoint</h2>
+    <p class="lede">The wait before a first attempt, measured from ingest to the attempt starting, for events born in each second. ERPs are left out, as in earlier reports.</p>
+    <div class="panel">
+      <p class="panel-title">First-attempt wait by second of ingest, excluding ERPs</p>
+      <p class="panel-note">Log scale.</p>
+      <ul class="legend"><li><span class="lk" style="background:var(--s1)"></span>median</li><li><span class="lk" style="background:var(--s2)"></span>p99</li></ul>
+      <div class="chartbox"><svg viewBox="0 0 960 260" role="img" aria-label="first-attempt wait per second of ingest, excluding ERPs">
+<line x1="56" x2="948" y1="230.0" y2="230.0" style="stroke:var(--grid)" />
+<text x="48" y="234.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">10 ms</text>
+<line x1="56" x2="948" y1="145.5" y2="145.5" style="stroke:var(--grid)" />
+<text x="48" y="149.5" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">100 ms</text>
+<line x1="56" x2="948" y1="60.9" y2="60.9" style="stroke:var(--grid)" />
+<text x="48" y="64.9" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">1 s</text>
+<line x1="56" x2="948" y1="10.0" y2="10.0" style="stroke:var(--grid)" />
+<text x="48" y="14.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">4 s</text>
+<line x1="56.0" x2="56.0" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="56.0" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+0 s</text>
+<line x1="234.4" x2="234.4" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="234.4" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+15 s</text>
+<line x1="412.8" x2="412.8" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="412.8" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+30 s</text>
+<line x1="591.2" x2="591.2" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="591.2" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+45 s</text>
+<line x1="769.6" x2="769.6" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="769.6" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+60 s</text>
+<line x1="948.0" x2="948.0" y1="230" y2="234" style="stroke:var(--axis)" />
+<text x="948.0" y="248" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+75 s</text>
+<line x1="56" x2="948" y1="230" y2="230" style="stroke:var(--axis)" />
+<polyline points="61.9,33.3 73.8,19.7 85.7,21.5 97.6,25.9 109.5,40.8 121.4,66.0 133.3,125.0 145.2,129.5 157.1,115.9 169.0,132.2 180.9,124.4 192.8,135.6 204.7,121.2 216.6,131.3 228.5,130.0 240.3,137.4 252.2,110.8 264.1,117.7 276.0,122.5 287.9,121.9 299.8,127.8 311.7,114.4 323.6,110.3 335.5,109.6 347.4,119.8 359.3,111.0 371.2,110.6 383.1,107.5 395.0,96.5 406.9,98.7 418.7,107.1 430.6,105.9 442.5,100.1 454.4,103.3 466.3,90.0 478.2,77.1 490.1,75.9 502.0,117.7 513.9,128.1 525.8,109.7 537.7,104.7 549.6,111.0 561.5,100.5 573.4,121.0 585.3,110.5 597.1,105.5 609.0,114.1 620.9,118.1 632.8,119.4 644.7,94.5 656.6,115.9 668.5,111.8 680.4,111.3 692.3,105.8 704.2,102.2 716.1,39.0 728.0,101.4 739.9,78.3 751.8,81.3 763.7,114.2 775.5,123.6 787.4,99.2 799.3,106.7 811.2,126.7 823.1,124.3 835.0,16.6 846.9,114.6 858.8,135.2 870.7,110.1 882.6,115.4 894.5,123.5 906.4,133.9 918.3,127.2 930.2,121.0 942.1,111.0" fill="none" style="stroke:var(--s2);stroke-width:1.6;stroke-linejoin:round" />
+<polyline points="61.9,63.7 73.8,71.7 85.7,155.6 97.6,209.5 109.5,208.9 121.4,210.8 133.3,205.3 145.2,204.9 157.1,204.6 169.0,199.4 180.9,185.0 192.8,185.4 204.7,165.7 216.6,188.9 228.5,172.7 240.3,193.4 252.2,143.4 264.1,179.0 276.0,158.0 287.9,172.1 299.8,193.9 311.7,180.6 323.6,144.0 335.5,135.4 347.4,141.7 359.3,139.1 371.2,127.2 383.1,167.2 395.0,122.0 406.9,121.6 418.7,132.2 430.6,121.6 442.5,119.8 454.4,137.1 466.3,107.0 478.2,91.4 490.1,99.7 502.0,168.7 513.9,163.3 525.8,142.1 537.7,129.8 549.6,137.3 561.5,122.6 573.4,160.9 585.3,147.0 597.1,133.6 609.0,154.9 620.9,162.7 632.8,166.9 644.7,180.3 656.6,145.6 668.5,138.9 680.4,134.4 692.3,119.8 704.2,121.0 716.1,117.3 728.0,149.2 739.9,94.7 751.8,109.4 763.7,147.5 775.5,142.2 787.4,117.9 799.3,169.3 811.2,165.5 823.1,159.3 835.0,160.0 846.9,156.9 858.8,167.6 870.7,141.0 882.6,165.9 894.5,170.6 906.4,166.8 918.3,164.4 930.2,149.4 942.1,130.3" fill="none" style="stroke:var(--s1);stroke-width:2;stroke-linejoin:round" />
+</svg></div>
+      <div class="interp">
+        <p><strong>No backlog builds up.</strong> The median moves between about 20 and 440 ms but doesn't climb over the run, so the dispatcher keeps up at 200/s.
+        The first five seconds are slower (p99 up to 3 s), as in v1, while the fraud vendor's and analytics' lanes grow.</p>
+        <p><strong>Where the time goes.</strong> Before its first attempt an event now passes through: its ingest commit; a NOTIFY to the listener; the poll, which fans
+        out every unhandled event one at a time (a subscription query and an <code>INSERT</code> per delivery) and commits; three more queries to read, load attempts for
+        and claim the deliveries; and then the endpoint queue. Notifications that arrive during a poll merge into one, so events born mid-poll wait for it to finish
+        and the next one to run. On top of that, every finished delivery writes its state from inside its lane. The timings of each poll weren't logged,
+        so this is an explanation, not a measurement.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Same trace, same rate</p>
+    <h2>Run 60 → run 62</h2>
+    <div class="panel">
+      <p class="panel-title">By endpoint profile</p>
+      <p class="panel-note">First = from event birth to the first attempt starting. Completed = to the successful attempt ending.</p>
+      <div class="tablescroll"><table>
+        <thead><tr><th>Profile</th><th>Delivered</th><th>500s</th><th>429s</th><th>First p50</th><th>First p99</th><th>Within 2 s</th><th>Completed p99</th></tr></thead>
+        <tbody><tr><td><span class="ep-key" style="background:var(--s1)"></span>A · merchant backends</td><td class="up">10,501 / 10,501</td><td>84 → 119</td><td>0 → 0</td><td>0.5 ms → 74 ms</td><td class="up">1.7 ms → 473 ms</td><td>100.0% → 99.9%</td><td>165 ms → 2.48 s</td></tr><tr><td><span class="ep-key" style="background:var(--s5)"></span>B · ERP connectors</td><td class="up">844 / 844</td><td>11 → 10</td><td>70 → 66</td><td>731 ms → 1.21 s</td><td class="down">20.20 s → 23.82 s</td><td>59.1% → 55.6%</td><td>26.54 s → 32.20 s</td></tr><tr><td><span class="ep-key" style="background:var(--s2)"></span>C · fraud vendor</td><td class="up">5,456 / 5,456</td><td>66 → 54</td><td>0 → 0</td><td>0.6 ms → 115 ms</td><td class="down">1.59 s → 2.55 s</td><td>99.9% → 97.0%</td><td>2.56 s → 2.99 s</td></tr><tr><td><span class="ep-key" style="background:var(--s3)"></span>D · analytics</td><td class="up">15,000 / 15,000</td><td>175 → 147</td><td>0 → 0</td><td>0.6 ms → 92 ms</td><td class="up">167 ms → 1.03 s</td><td>100.0% → 100.0%</td><td>2.31 s → 1.79 s</td></tr><tr><td><span class="ep-key" style="background:var(--s4)"></span>E · shared hosting</td><td class="up">1,498 / 1,498</td><td>628 → 645</td><td>0 → 0</td><td>0.5 ms → 81 ms</td><td class="down">6.75 s → 7.49 s</td><td>97.7% → 96.9%</td><td>19.20 s → 21.39 s</td></tr><tr><td><span class="ep-key" style="background:var(--s6)"></span>F · ops notifiers</td><td class="up">223 / 223</td><td>1 → 4</td><td>4 → 5</td><td>0.5 ms → 59 ms</td><td class="up">1.2 ms → 409 ms</td><td>100.0% → 100.0%</td><td>2.63 s → 3.02 s</td></tr></tbody>
+      </table></div>
+      <div class="interp">
+        <p>Medians rose by 60–115 ms for every profile alike, which points at the shared dispatcher path rather than any endpoint. Merchant backends' p99 went from
+        1.7 ms to 473 ms; fraud vendor and analytics, whose lanes were already the slowest to grow, now cross 2 s more often.
+        Error counts and completion times are in line with run 60: the receiver behaved the same.</p>
+      </div>
+    </div>
+    <div class="panel">
+      <p class="panel-title">Whole run</p>
+      <div class="tablescroll"><table>
+        <thead><tr><th>Measure</th><th style="text-align:left">Run 60 (v1)</th><th style="text-align:left">Run 62 (v2)</th></tr></thead>
+        <tbody><tr><td>Path from event to lane</td><td class="txt">HTTP intake → endpoint queue (memory)</td><td class="txt">ingest txn → NOTIFY → poll → fan-out → claim → endpoint queue</td></tr>
+<tr><td>Events · rate · length</td><td class="txt">15,000 · 200/s · 75.0 s</td><td class="txt">15,000 · 200/s · 75.0 s</td></tr>
+<tr><td>Deliveries expected · delivered</td><td class="txt">33,522 · 33,522</td><td class="txt">33,522 · 33,522</td></tr>
+<tr><td>Refused · dead-lettered</td><td class="txt">0 · 0</td><td class="txt">0 · 0 (v2 has no admission refusal)</td></tr>
+<tr><td>Ordering violations · pairs checked</td><td class="txt">0 · 12,224</td><td class="txt">0 · 12,610</td></tr>
+<tr><td>Retries (failed attempts)</td><td class="txt">1,039</td><td class="txt">1,050</td></tr>
+<tr><td>Duplicate successes</td><td class="txt">0</td><td class="txt">0</td></tr>
+<tr><td>First attempt, excluding ERPs: median · p99</td><td class="txt">≈ 0.5 ms · 0.88 s</td><td class="txt">88 ms · 1.75 s</td></tr>
+<tr><td>/0 outage: longest wait</td><td class="txt">97.8 s</td><td class="txt">94.0 s</td></tr>
+<tr><td>ERPs: last delivery</td><td class="txt">t+100.0 s</td><td class="txt">t+99.6 s</td></tr>
+<tr><td>Goroutines: median · max</td><td class="txt">9,483 · 9,545</td><td class="txt">9,423 · 9,679</td></tr>
+<tr><td>Memory peak: Sys · heap · stacks</td><td class="txt">270 · 141 · 109 MB</td><td class="txt">271 · 147 · 107 MB</td></tr>
+<tr><td>GC runs · total pause</td><td class="txt">8 · 1.3 ms</td><td class="txt">9 · 4.1 ms</td></tr>
+<tr><td>Run length (last attempt)</td><td class="txt">159.5 s</td><td class="txt">160.4 s</td></tr></tbody>
+      </table></div>
+      <div class="interp">
+        <p>Run 62's ordering pairs are counted from the CSV log by a separate script, so the pair count differs slightly from run 60's; both found no violations.
+        Goroutines and memory are almost unchanged: the database path added a listener, a poller and the pool's connections, and the lanes dominate as before.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Next</p>
+    <h2>What this run leaves open</h2>
+    <ol class="next">
+      <li><h3>Write attempts</h3><p>The <code>attempt</code> table is empty, so after a restart a delivery would lose its retry history and its <code>retryAt</code>.</p></li>
+      <li><h3>Kill it mid-run and restart</h3><p>The restart path (reload <code>queued</code>, <code>delivering</code> and <code>retry_wait</code>) exists but hasn't run. This is the test of the delivery state machine: nothing lost, and duplicates only where the design says they can happen.</p></li>
+      <li><h3>Time each poll</h3><p>Log how long each poll takes and how many events it handled, so the latency above can be measured instead of explained.</p></li>
+      <li><h3>Then make it faster</h3><p>One <code>INSERT … SELECT</code> for the whole fan-out, the claim and read as one <code>UPDATE … RETURNING</code>, state writes batched off the lanes, partial indexes for <code>handled = false</code> and <code>state = 'queued'</code> before the tables grow, and parallel ingest that keeps each merchant's events in order. Then 3,000/s.</p></li>
+    </ol>
+  </section>
+
+  <footer>
+    Logs: <code>1796227224719performance.csv</code>, <code>1796227224720refusals.csv</code> (now the ingest log), <code>1796227224719goroutinecount.csv</code>,
+    <code>1796227224771endpointsnap.csv</code>. Trace: <code>events_15000_200ps.csv</code> (A600 B40 C1 D1 E300 F200, N3000). Database checked after the run:
+    <code>event</code> 15,000 rows, all handled; <code>delivery</code> 33,522 rows, all <code>successful</code>; <code>attempt</code> 0 rows. Receiver and trace unchanged since v1.0;
+    the earlier v2 smoke run (30 Nov, endpoints loaded from Postgres, events still in memory) matched run 61 and has no report.
+  </footer>
+</div>
+</body>
+</html>
