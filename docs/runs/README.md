@@ -15,3 +15,6 @@ Run numbers match the main README. Earlier runs (1–47) and the raw CSV logs be
 | [59](run59/report.html) | 6 Oct 2026 | 3,000 events/s | Lanes double instead of +10 | Growth in 7 steps; 601 refused, all at resize moments |
 | [60](run60/report.html) | 7 Oct 2026 | 200 events/s, 75 s | Current code (after cleanup) | Normal day: all 33,522 delivered |
 | [61](run61/report.html) | 7 Oct 2026 | 3,000 events/s, 100 s | Current code (after cleanup) | Busiest day: 538 refused (resizes and one ~150 ms stall), 0 ordering violations |
+| [62](run62/report.html) | 2 Dec 2026 | 200 events/s, 75 s | v2: events go through PostgreSQL 18 | All 33,522 delivered, none twice, 0 ordering violations; first attempt p99 (excl. ERPs) 0.88 s → 1.75 s |
+| [66](run66/report.html) | 5 Dec 2026 | 200 events/s, 75 s | Killed mid-run and restarted (also run 65, killed late) | 196 interrupted deliveries finished after the restart; nothing lost, nothing delivered sent again, 0 ordering violations |
+| [70](run70/report.html) | 5 Dec 2026 | 3,000 events/s trace, 100 s | v2 baseline at the busiest day; no-response attempts now count as failures | All 666,302 accounted for, 0 ordering violations; ingest ~520 events/s, first attempt median 5 s |

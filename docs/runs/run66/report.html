@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Killed Mid-Run: Crash Recovery</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{
+  color-scheme: light;
+  --plane:#f4f6f8; --surface:#fcfcfb; --surface-2:#eef1f4;
+  --ink:#0b0d0f; --ink-2:#4d545e; --muted:#858b95;
+  --grid:#e2e5ea; --axis:#c3c8d0; --rule:rgba(11,13,15,0.10);
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#7b5ee6; --s6:#c0407b;
+  --good:#0ca30c; --serious:#ec835a; --critical:#d03b3b; --good-ink:#006300;
+  --shadow:0 1px 2px rgba(11,13,15,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme: dark;
+    --plane:#0b0c0e; --surface:#1a1a19; --surface-2:#232427;
+    --ink:#ffffff; --ink-2:#c0c4cb; --muted:#868b93;
+    --grid:#2b2d31; --axis:#3a3d43; --rule:rgba(255,255,255,0.12);
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#9085e9; --s6:#d95a92;
+    --good-ink:#0ca30c; --shadow:none;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --plane:#0b0c0e; --surface:#1a1a19; --surface-2:#232427;
+  --ink:#ffffff; --ink-2:#c0c4cb; --muted:#868b93;
+  --grid:#2b2d31; --axis:#3a3d43; --rule:rgba(255,255,255,0.12);
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#9085e9; --s6:#d95a92;
+  --good-ink:#0ca30c; --shadow:none;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink);font-family:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1000px;margin:0 auto;padding:40px 24px 88px}
+.eyebrow{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.08;font-weight:600;letter-spacing:-.022em;margin:0 0 16px}
+.standfirst{font-size:18px;line-height:1.55;color:var(--ink-2);max-width:64ch;margin:0 0 28px}
+.runmeta{display:flex;flex-wrap:wrap;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-bottom:40px}
+.runmeta div{flex:1 1 130px;padding:12px 18px 12px 0;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;color:var(--ink-2)}
+.runmeta span{display:block;color:var(--muted);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:3px}
+section{margin-bottom:48px}
+h2{font-size:22px;font-weight:600;letter-spacing:-.016em;margin:0 0 8px}
+.lede{color:var(--ink-2);margin:0 0 20px;max-width:68ch}
+.panel{background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:22px 22px 16px;box-shadow:var(--shadow)}
+.panel+.panel{margin-top:18px}
+.panel-title{font-size:14.5px;font-weight:600;margin:0}
+.panel-note{font-size:12.5px;color:var(--muted);margin:2px 0 14px}
+.interp{margin:16px 0 0;padding:14px 0 0;border-top:1px solid var(--rule);font-size:14.5px;color:var(--ink-2);max-width:72ch}
+.interp strong{color:var(--ink);font-weight:600}
+.interp p{margin:0 0 10px}.interp p:last-child{margin:0}
+.checks{display:grid;gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+.check{background:var(--surface);display:grid;grid-template-columns:118px minmax(0,1fr);gap:16px;padding:14px 18px;align-items:start}
+.check h3{margin:0 0 3px;font-size:14.5px;font-weight:600}
+.check p{margin:0;font-size:13.5px;color:var(--ink-2);max-width:66ch}
+@media(max-width:560px){.check{grid-template-columns:1fr;gap:6px}}
+.chip{display:inline-flex;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;padding:3px 9px;border-radius:3px;border:1px solid currentColor;white-space:nowrap}
+.chip.pass{color:var(--good-ink)}.chip.fail{color:var(--critical)}.chip.part{color:var(--serious)}.chip.untested{color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin:0 0 12px;padding:0;list-style:none}
+.legend li{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-2)}
+.lk{width:16px;height:2px;border-radius:1px;flex:none}
+.lk.dash{background:repeating-linear-gradient(90deg,var(--ink-2) 0 4px,transparent 4px 7px)}
+.lk.dot{width:9px;height:9px;border-radius:50%}
+svg{display:block;width:100%;height:auto;overflow:visible}
+.chartbox{position:relative}
+.tt{position:absolute;pointer-events:none;opacity:0;transition:opacity .09s;background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:8px 10px;font-size:12px;min-width:150px;z-index:5;box-shadow:0 4px 14px rgba(0,0,0,.13)}
+.tt-h{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:5px}
+.tablescroll{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:right;padding:7px 12px 7px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:500}
+td{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+td:first-child{font-family:"IBM Plex Sans",sans-serif;color:var(--ink)}
+td.up{color:var(--good-ink)}td.down{color:var(--critical)}td.warn{color:var(--serious)}
+td.txt{font-family:"IBM Plex Sans",sans-serif;text-align:left;white-space:normal;min-width:220px}
+.ep-key{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:8px}
+ol.next{list-style:none;counter-reset:n;padding:0;margin:0;display:grid;gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+ol.next li{background:var(--surface);counter-increment:n;padding:14px 18px 14px 52px;position:relative}
+ol.next li:before{content:counter(n);position:absolute;left:18px;top:14px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;color:var(--muted);border:1px solid var(--rule);border-radius:3px;width:21px;height:21px;display:grid;place-items:center}
+ol.next h3{margin:0 0 3px;font-size:14.5px;font-weight:600}
+ol.next p{margin:0;font-size:13.5px;color:var(--ink-2);max-width:68ch}
+code{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.92em;background:var(--surface-2);padding:1px 5px;border-radius:3px}
+footer{border-top:1px solid var(--rule);padding-top:18px;color:var(--muted);font-size:12.5px;max-width:70ch}
+footer code{background:none;padding:0;color:var(--ink-2)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.shade{fill:var(--surface-2)}
+.mk{stroke:var(--ink-2);stroke-width:1;stroke-dasharray:3 3}
+.ann{fill:var(--ink-2);font:11px "IBM Plex Mono",monospace}
+.dl{font:600 11px "IBM Plex Sans",sans-serif;fill:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Runs 65 &amp; 66 · 5 Dec 2026 · Kifaru Pay · full scale · 1,142 endpoints · 15,000 events at 200/s · v2: crash recovery</p>
+  <h1>Killed Mid-Run, Nothing Lost</h1>
+  <p class="standfirst">
+    The normal-day trace again, but the process is killed partway through and started again on the same database.
+    At the kill, 3,479 events were stored and 196 of their 8,383 deliveries were not yet delivered: 138 never tried and 58
+    in the middle of their retries. After the restart, 195 of them were delivered and 1 was parked after its sixth 500. No event was stored twice, nothing recorded as delivered was sent again,
+    and every resource's deliveries stayed in order across the restart.
+  </p>
+
+  <div class="runmeta">
+    <div><span>Kill · restart</span>t+17.4 s · t+27.0 s</div>
+    <div><span>Interrupted deliveries</span>196 → 195 delivered, 1 parked</div>
+    <div><span>Resent after recorded success</span>0</div>
+    <div><span>Out of order</span>0 / 12,610 pairs</div>
+    <div><span>Restart → first attempt</span>17.5 s</div>
+    <div><span>Changed</span>attempts, retryat, endpoint pacing now stored</div>
+  </div>
+
+  <section>
+    <p class="eyebrow">What this test was for</p>
+    <h2>Does the delivery state survive a crash?</h2>
+    <p class="lede">v1 kept everything in memory, so a crash lost every delivery that hadn't finished. v2 writes each event, each delivery's state and every attempt
+    to PostgreSQL. The test: kill the process with no warning (no drain, no clean shutdown), start it again, and check what it finishes, what it repeats and whether order holds.</p>
+    <div class="checks">
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>No event lost or stored twice</h3>
+        <p>The restarted generator replays the trace from the start. The 3,479 events stored before the kill were rejected by the primary key and their
+        transactions rolled back, resource update and NOTIFY included; the other 11,521 were stored. The <code>event</code> table holds exactly 15,000 rows, all handled.</p></div></div>
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>Every interrupted delivery finished</h3>
+        <p>The restart reloaded deliveries in <code>queued</code>, <code>delivering</code> and <code>retry_wait</code>. All 196 interrupted deliveries reached an end state:
+        195 <code>successful</code>, and 1 for shared-hosting endpoint 819 <code>parked</code> after six 500s, the receiver's injected failures. Overall: 33,522 deliveries, the trace's expected count.</p></div></div>
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>Nothing recorded as delivered was sent again</h3>
+        <p>0 deliveries with a success recorded before the kill had any attempt after it, and 0 deliveries have more than one recorded success.
+        <code>successful</code> and <code>parked</code> rows are never reloaded.</p></div></div>
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>Order held across the restart</h3>
+        <p>0 violations across 12,610 pairs (per endpoint and resource, by <code>seq</code>), 2,643 of them pairing an event from before the kill with one from after.
+        The first poll after the restart reads the leftovers and the new deliveries in one <code>ORDER BY event.seq</code>, so older events go first.</p></div></div>
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>Retry history carried over</h3>
+        <p>The 58 deliveries that were mid-retry came back with their earlier attempts and continued the count: <code>attemptcount</code> matches the
+        <code>attempt</code> rows for every delivery, and the one parked delivery stopped at six attempts across both processes. No reloaded delivery had an empty message or event time.</p></div></div>
+      <div class="check"><span class="chip part">◐ Waits</span><div><h3>Resuming needs a trigger</h3>
+        <p>The restart reloads on its first poll, and polls run on a NOTIFY or the 60 s ticker. Here the first new event arrived 17.4 s after the restart
+        (the generator was replaying stored events until then) and the first attempt followed 37 ms later. In run 65, with no new events, it waited the full 60 s.</p></div></div>
+      <div class="check"><span class="chip untested">Not measured</span><div><h3>Duplicates at the receiver</h3>
+        <p>A request in flight at the kill may have reached the receiver without its result being stored; that delivery is sent again. The receiver doesn't log what it accepts,
+        so the number isn't measured. It can't exceed the 196 interrupted deliveries, below.</p></div></div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Timeline</p>
+    <h2>Killed at t+17.4 s, delivering again at t+44.4 s</h2>
+    <p class="lede">Both processes on one time axis, from the first start. The shaded band is the 9.6 s with no process running.</p>
+    <div class="panel">
+      <p class="panel-title">Events stored, duplicates rejected and attempts started, per second</p>
+      <p class="panel-note">Attempts include every endpoint an event fans out to, and retries. Counted from the database, not the CSV logs.</p>
+      <ul class="legend"><li><span class="lk" style="background:var(--s1)"></span>events stored</li><li><span class="lk" style="background:var(--s2)"></span>duplicates rejected (replay)</li><li><span class="lk" style="background:var(--s3)"></span>attempts started</li></ul>
+      <div class="chartbox" id="cb"><svg id="tl" viewBox="0 0 960 300" role="img" aria-label="events stored, duplicates rejected and attempts started per second, across the kill and restart"><rect class="shade" x="156.3" y="28" width="55.0" height="230" />
+<line x1="56" x2="948" y1="258.0" y2="258.0" style="stroke:var(--grid)" />
+<text x="48" y="262.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">0</text>
+<line x1="56" x2="948" y1="181.3" y2="181.3" style="stroke:var(--grid)" />
+<text x="48" y="185.3" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">200</text>
+<line x1="56" x2="948" y1="104.7" y2="104.7" style="stroke:var(--grid)" />
+<text x="48" y="108.7" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">400</text>
+<line x1="56" x2="948" y1="28.0" y2="28.0" style="stroke:var(--grid)" />
+<text x="48" y="32.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">600</text>
+<line x1="56.0" x2="56.0" y1="258" y2="262" style="stroke:var(--axis)" />
+<text x="56.0" y="276" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+0 s</text>
+<line x1="199.9" x2="199.9" y1="258" y2="262" style="stroke:var(--axis)" />
+<text x="199.9" y="276" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+25 s</text>
+<line x1="343.7" x2="343.7" y1="258" y2="262" style="stroke:var(--axis)" />
+<text x="343.7" y="276" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+50 s</text>
+<line x1="487.6" x2="487.6" y1="258" y2="262" style="stroke:var(--axis)" />
+<text x="487.6" y="276" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+75 s</text>
+<line x1="631.5" x2="631.5" y1="258" y2="262" style="stroke:var(--axis)" />
+<text x="631.5" y="276" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+100 s</text>
+<line x1="775.4" x2="775.4" y1="258" y2="262" style="stroke:var(--axis)" />
+<text x="775.4" y="276" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+125 s</text>
+<line x1="919.2" x2="919.2" y1="258" y2="262" style="stroke:var(--axis)" />
+<text x="919.2" y="276" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+150 s</text>
+<line x1="56" x2="948" y1="258" y2="258" style="stroke:var(--axis)" />
+<line class="mk" x1="156.3" x2="156.3" y1="22" y2="258" />
+<line class="mk" x1="211.3" x2="211.3" y1="22" y2="258" />
+<line class="mk" x1="311.6" x2="311.6" y1="22" y2="258" />
+<text class="ann" x="151.3" y="18" text-anchor="end">kill · t+17.4 s</text>
+<text class="ann" x="216.3" y="18" text-anchor="start">restart · t+27.0 s</text>
+<text class="ann" x="316.6" y="34" text-anchor="start">first new event · t+44.4 s</text>
+<polyline points="58.9,258.0 64.6,258.0 70.4,258.0 76.1,258.0 81.9,258.0 87.7,258.0 93.4,258.0 99.2,258.0 104.9,258.0 110.7,258.0 116.4,258.0 122.2,258.0 127.9,258.0 133.7,258.0 139.4,258.0 145.2,258.0 151.0,258.0 156.7,258.0 162.5,258.0 168.2,258.0 174.0,258.0 179.7,258.0 185.5,258.0 191.2,258.0 197.0,258.0 202.7,258.0 208.5,258.0 214.3,182.5 220.0,181.3 225.8,181.3 231.5,181.3 237.3,180.9 243.0,181.3 248.8,181.7 254.5,181.3 260.3,181.3 266.1,181.3 271.8,181.3 277.6,181.3 283.3,181.3 289.1,181.3 294.8,181.3 300.6,181.3 306.3,181.3 312.1,226.6 317.8,258.0 323.6,258.0 329.4,258.0 335.1,258.0 340.9,258.0 346.6,258.0 352.4,258.0 358.1,258.0 363.9,258.0 369.6,258.0 375.4,258.0 381.1,258.0 386.9,258.0 392.7,258.0 398.4,258.0 404.2,258.0 409.9,258.0 415.7,258.0 421.4,258.0 427.2,258.0 432.9,258.0 438.7,258.0 444.5,258.0 450.2,258.0 456.0,258.0 461.7,258.0 467.5,258.0 473.2,258.0 479.0,258.0 484.7,258.0 490.5,258.0 496.2,258.0 502.0,258.0 507.8,258.0 513.5,258.0 519.3,258.0 525.0,258.0 530.8,258.0 536.5,258.0 542.3,258.0 548.0,258.0 553.8,258.0 559.5,258.0 565.3,258.0 571.1,258.0 576.8,258.0 582.6,258.0 588.3,258.0 594.1,258.0 599.8,258.0 605.6,258.0 611.3,258.0 617.1,258.0 622.9,258.0 628.6,258.0 634.4,258.0 640.1,258.0 645.9,258.0 651.6,258.0 657.4,258.0 663.1,258.0 668.9,258.0 674.6,258.0 680.4,258.0 686.2,258.0 691.9,258.0 697.7,258.0 703.4,258.0 709.2,258.0 714.9,258.0 720.7,258.0 726.4,258.0 732.2,258.0 737.9,258.0 743.7,258.0 749.5,258.0 755.2,258.0 761.0,258.0 766.7,258.0 772.5,258.0 778.2,258.0 784.0,258.0 789.7,258.0 795.5,258.0 801.3,258.0 807.0,258.0 812.8,258.0 818.5,258.0 824.3,258.0 830.0,258.0 835.8,258.0 841.5,258.0 847.3,258.0 853.0,258.0 858.8,258.0 864.6,258.0 870.3,258.0 876.1,258.0 881.8,258.0 887.6,258.0 893.3,258.0 899.1,258.0 904.8,258.0 910.6,258.0 916.3,258.0 922.1,258.0 927.9,258.0 933.6,258.0 939.4,258.0 945.1,258.0" fill="none" style="stroke:var(--s2);stroke-width:2;stroke-linejoin:round" />
+<polyline points="58.9,183.2 64.6,181.3 70.4,181.3 76.1,181.3 81.9,181.3 87.7,181.3 93.4,181.3 99.2,181.3 104.9,181.3 110.7,181.3 116.4,181.3 122.2,181.3 127.9,181.3 133.7,184.4 139.4,178.3 145.2,181.3 151.0,181.7 156.7,225.4 162.5,258.0 168.2,258.0 174.0,258.0 179.7,258.0 185.5,258.0 191.2,258.0 197.0,258.0 202.7,258.0 208.5,258.0 214.3,258.0 220.0,258.0 225.8,258.0 231.5,258.0 237.3,258.0 243.0,258.0 248.8,258.0 254.5,258.0 260.3,258.0 266.1,258.0 271.8,258.0 277.6,258.0 283.3,258.0 289.1,258.0 294.8,258.0 300.6,258.0 306.3,258.0 312.1,212.4 317.8,181.3 323.6,181.3 329.4,181.3 335.1,181.3 340.9,181.3 346.6,181.3 352.4,181.3 358.1,181.3 363.9,181.3 369.6,181.3 375.4,181.3 381.1,181.3 386.9,181.3 392.7,181.3 398.4,181.3 404.2,181.3 409.9,181.3 415.7,181.3 421.4,181.3 427.2,181.3 432.9,181.3 438.7,181.3 444.5,181.3 450.2,181.3 456.0,181.3 461.7,181.3 467.5,181.3 473.2,181.3 479.0,181.3 484.7,181.3 490.5,181.3 496.2,181.3 502.0,181.3 507.8,181.3 513.5,181.3 519.3,181.3 525.0,181.3 530.8,181.3 536.5,181.3 542.3,181.3 548.0,181.3 553.8,181.3 559.5,181.3 565.3,181.3 571.1,181.3 576.8,181.3 582.6,181.3 588.3,181.3 594.1,181.3 599.8,181.3 605.6,181.3 611.3,181.3 617.1,181.3 622.9,181.3 628.6,181.3 634.4,181.3 640.1,181.3 645.9,257.2 651.6,258.0 657.4,258.0 663.1,258.0 668.9,258.0 674.6,258.0 680.4,258.0 686.2,258.0 691.9,258.0 697.7,258.0 703.4,258.0 709.2,258.0 714.9,258.0 720.7,258.0 726.4,258.0 732.2,258.0 737.9,258.0 743.7,258.0 749.5,258.0 755.2,258.0 761.0,258.0 766.7,258.0 772.5,258.0 778.2,258.0 784.0,258.0 789.7,258.0 795.5,258.0 801.3,258.0 807.0,258.0 812.8,258.0 818.5,258.0 824.3,258.0 830.0,258.0 835.8,258.0 841.5,258.0 847.3,258.0 853.0,258.0 858.8,258.0 864.6,258.0 870.3,258.0 876.1,258.0 881.8,258.0 887.6,258.0 893.3,258.0 899.1,258.0 904.8,258.0 910.6,258.0 916.3,258.0 922.1,258.0 927.9,258.0 933.6,258.0 939.4,258.0 945.1,258.0" fill="none" style="stroke:var(--s1);stroke-width:2;stroke-linejoin:round" />
+<polyline points="58.9,90.5 64.6,42.6 70.4,61.7 76.1,60.6 81.9,70.9 87.7,63.3 93.4,65.6 99.2,67.9 104.9,65.9 110.7,75.9 116.4,78.2 122.2,72.8 127.9,75.5 133.7,92.8 139.4,70.9 145.2,79.8 151.0,80.1 156.7,199.3 162.5,258.0 168.2,258.0 174.0,258.0 179.7,258.0 185.5,258.0 191.2,258.0 197.0,258.0 202.7,258.0 208.5,258.0 214.3,258.0 220.0,258.0 225.8,258.0 231.5,258.0 237.3,258.0 243.0,258.0 248.8,258.0 254.5,258.0 260.3,258.0 266.1,258.0 271.8,258.0 277.6,258.0 283.3,258.0 289.1,258.0 294.8,258.0 300.6,258.0 306.3,258.0 312.1,139.9 317.8,42.2 323.6,82.4 329.4,84.3 335.1,71.7 340.9,70.9 346.6,82.1 352.4,82.8 358.1,83.2 363.9,79.4 369.6,75.2 375.4,82.1 381.1,85.1 386.9,84.3 392.7,85.9 398.4,69.4 404.2,80.1 409.9,74.4 415.7,85.1 421.4,77.8 427.2,79.0 432.9,85.9 438.7,86.3 444.5,81.3 450.2,87.4 456.0,87.0 461.7,80.1 467.5,83.6 473.2,75.9 479.0,86.3 484.7,80.1 490.5,88.2 496.2,83.6 502.0,85.1 507.8,78.6 513.5,79.4 519.3,81.3 525.0,81.7 530.8,85.9 536.5,80.5 542.3,72.8 548.0,76.3 553.8,87.4 559.5,80.9 565.3,83.2 571.1,80.9 576.8,77.4 582.6,77.8 588.3,100.8 594.1,111.6 599.8,118.1 605.6,113.5 611.3,106.6 617.1,109.3 622.9,110.0 628.6,108.5 634.4,105.8 640.1,111.6 645.9,242.3 651.6,252.2 657.4,251.1 663.1,253.8 668.9,254.9 674.6,254.6 680.4,256.1 686.2,255.3 691.9,255.7 697.7,257.6 703.4,256.9 709.2,256.9 714.9,257.6 720.7,256.5 726.4,258.0 732.2,257.2 737.9,257.2 743.7,256.9 749.5,258.0 755.2,258.0 761.0,257.6 766.7,258.0 772.5,258.0 778.2,257.6 784.0,257.6 789.7,257.6 795.5,258.0 801.3,258.0 807.0,258.0 812.8,257.6 818.5,257.6 824.3,257.6 830.0,258.0 835.8,258.0 841.5,258.0 847.3,258.0 853.0,258.0 858.8,258.0 864.6,258.0 870.3,258.0 876.1,258.0 881.8,258.0 887.6,258.0 893.3,258.0 899.1,258.0 904.8,258.0 910.6,258.0 916.3,258.0 922.1,258.0 927.9,257.6 933.6,255.7 939.4,256.5 945.1,258.0" fill="none" style="stroke:var(--s3);stroke-width:2;stroke-linejoin:round" />
+<text class="dl" x="113.5" y="57.9" text-anchor="middle">attempts</text>
+<text class="dl" x="102.0" y="197.3" text-anchor="middle">events stored</text>
+<text class="dl" x="260.3" y="173.3" text-anchor="middle">duplicates rejected</text>
+<line id="xh" x1="0" x2="0" y1="28" y2="258" style="stroke:var(--ink-2);stroke-width:1;opacity:0" />
+<rect id="hit" x="56" y="28" width="892" height="230" fill="transparent" /></svg><div class="tt" id="tt"></div></div>
+      <div class="interp">
+        <p><strong>Before the kill</strong> the run looks like run 62: about 200 events and 456 attempts a second, and 8,187 of 8,383 deliveries done.</p>
+        <p><strong>After the restart</strong> the generator replays the trace at its original pace, so for 17.4 s it only produces duplicates, which roll back
+        without a NOTIFY. Nothing wakes the dispatcher until the first new event. That gap belongs to the test harness; with live traffic the first new event would arrive within milliseconds,
+        and with none the 60 s ticker is the ceiling.</p>
+        <p><strong>The first poll</strong> picked up everything at once: the 196 interrupted deliveries and the new event's deliveries, in <code>seq</code> order. From there the run is the normal day again,
+        ending 126.5 s after the restart with shared hosting's retries and the ERPs' queue.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">What the kill left behind</p>
+    <h2>196 deliveries, finished in a minute</h2>
+    <p class="lede">Deliveries of events stored before the kill that had no recorded success at the kill.</p>
+    <div class="panel">
+      <p class="panel-title">State at the kill</p>
+      <div class="tablescroll"><table>
+        <thead><tr><th>Condition</th><th>Deliveries</th><th style="text-align:left">Reloaded as</th></tr></thead>
+        <tbody>
+<tr><td>Never tried</td><td>138</td><td class="txt"><code>queued</code> or <code>delivering</code> (claimed, waiting in an endpoint queue or lane)</td></tr>
+<tr><td>Mid-retry, last attempt a 500</td><td>48</td><td class="txt"><code>retry_wait</code>, with <code>retryat</code> and earlier attempts</td></tr>
+<tr><td>Mid-retry, last attempt a 429</td><td>10</td><td class="txt"><code>retry_wait</code>, with <code>retryat</code> and earlier attempts</td></tr>
+<tr><td>Total</td><td>196</td><td class="txt">223 attempts after the restart</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+    <div class="panel">
+      <p class="panel-title">By endpoint profile</p>
+      <p class="panel-note">Last = when the profile's last interrupted delivery succeeded, from the restart.</p>
+      <div class="tablescroll"><table>
+        <thead><tr><th>Profile</th><th>Interrupted</th><th>Last</th></tr></thead>
+        <tbody><tr><td><span class="ep-key" style="background:var(--s1)"></span>A · merchant backends</td><td>14</td><td>t+17.6 s</td></tr><tr><td><span class="ep-key" style="background:var(--s5)"></span>B · ERP connectors</td><td>92</td><td>t+72.5 s</td></tr><tr><td><span class="ep-key" style="background:var(--s2)"></span>C · fraud vendor</td><td>15</td><td>t+18.1 s</td></tr><tr><td><span class="ep-key" style="background:var(--s3)"></span>D · analytics</td><td>21</td><td>t+18.2 s</td></tr><tr><td><span class="ep-key" style="background:var(--s4)"></span>E · shared hosting</td><td>51</td><td>t+37.2 s</td></tr><tr><td><span class="ep-key" style="background:var(--s6)"></span>F · ops notifiers</td><td>3</td><td>t+17.6 s</td></tr></tbody>
+      </table></div>
+      <div class="interp">
+        <p>Measured from the restart, the first interrupted delivery succeeded at t+17.5 s, the median at t+22.5 s and 90% by t+28.5 s.
+        Most of that is the 17.5 s wait for the first poll; after it, the backends, fraud vendor, analytics and notifiers were clear within a second.</p>
+        <p>The ERPs account for nearly half of the leftovers (92) because their queue is always the longest: 5 s responses and two connections. The last one finished at
+        t+72.5 s, at the ERPs' usual pace. Shared hosting's tail (t+37.2 s) is its retries, and includes the parked delivery.</p>
+        <p>The retries resumed straight away: every saved <code>retryat</code> had passed during the 9.6 s outage and the wait for the first poll, so no backoff was cut short or restarted.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">What can repeat</p>
+    <h2>At-least-once, with a known limit</h2>
+    <p class="lede">The one case the database can't rule out is a request that was on the wire when the process died.</p>
+    <div class="panel">
+      <div class="interp" style="border-top:none;margin-top:0;padding-top:0">
+        <p><strong>Why it can repeat.</strong> An attempt is stored in one transaction with the delivery's new state, after the response arrives. If the process dies between
+        sending a request and storing its result, the delivery is still <code>delivering</code> with no record of that attempt, and the restart sends it again. The receiver may already have it.
+        This is the at-least-once guarantee; receivers dedupe on the event ID.</p>
+        <p><strong>How many.</strong> Every such delivery is among the 196 interrupted ones, so that is the hard limit. The likely number is far lower: over the last 5 s before the kill,
+        the process started 456 attempts a second and averaged about 80 requests in flight (time spent in requests ÷ elapsed time). A repeat also needs the receiver to have
+        accepted the request before the connection dropped.</p>
+        <p><strong>What would measure it.</strong> The receiver logging each event ID and endpoint it accepts; a repeat is a pair that appears twice. It wasn't added for this test.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Run 65</p>
+    <h2>The late kill: everything stored, retries still running</h2>
+    <div class="panel">
+      <div class="tablescroll"><table>
+        <thead><tr><th>Measure</th><th style="text-align:left">Run 65 (late kill)</th><th style="text-align:left">Run 66 (early kill)</th></tr></thead>
+        <tbody>
+<tr><td>Killed at</td><td class="txt">13:55:21, 4 s into the drain, after all 15,000 events were stored</td><td class="txt">t+17.4 s, with 3,479 events stored</td></tr>
+<tr><td>Interrupted deliveries</td><td class="txt">83 (56 never tried, 27 mid-retry)</td><td class="txt">196 (138 never tried, 58 mid-retry)</td></tr>
+<tr><td>Attempts after the restart</td><td class="txt">97</td><td class="txt">223 on interrupted deliveries, plus the new events'</td></tr>
+<tr><td>Restart → first attempt</td><td class="txt">60.0 s (no new events: the ticker)</td><td class="txt">17.5 s (first new event)</td></tr>
+<tr><td>Final state</td><td class="txt">33,522 <code>successful</code></td><td class="txt">33,521 <code>successful</code>, 1 <code>parked</code></td></tr>
+<tr><td>Attempts · retries</td><td class="txt">34,561 · 1,039</td><td class="txt">34,554 · 1,033</td></tr>
+<tr><td>Resent after a recorded success · double successes</td><td class="txt">0 · 0</td><td class="txt">0 · 0</td></tr>
+<tr><td><code>attemptcount</code> mismatches</td><td class="txt">0</td><td class="txt">0</td></tr>
+<tr><td>Ordering violations · pairs</td><td class="txt">not checked</td><td class="txt">0 · 12,610</td></tr>
+        </tbody>
+      </table></div>
+      <div class="interp">
+        <p>Run 65 covers the other end: ingest and fan-out had finished, and only delivery state was in flight. It gave the same result, and showed the worst case for resuming:
+        with no new events, the restart waits for the 60 s ticker.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Along the way</p>
+    <h2>Smaller findings</h2>
+    <div class="panel">
+      <div class="interp" style="border-top:none;margin-top:0;padding-top:0">
+        <p><strong><code>seq</code> has gaps.</strong> The highest <code>seq</code> is 18,479 for 15,000 rows: each rejected insert used up an identity value, 3,479 in all.
+        Order is unaffected because <code>seq</code> still only increases, but <code>max(seq)</code> isn't an event count.</p>
+        <p><strong>The CSV logs lose their tail on a hard kill.</strong> The killed process's ingest log is missing 27 of its 3,479 events, and its attempt log ends mid-row
+        (run 65: 20 and 7 rows missing). The loggers buffer; the database is the record for crash runs, and every number here comes from it.</p>
+        <p><strong>Endpoint pacing now survives a restart.</strong> Learned rates and lane counts are stored when they change and loaded at startup, so a restarted endpoint resumes at its learned pace.
+        Between clean test runs they have to be reset with the tables.</p>
+        <p><strong>New events reached their first attempt faster than in run 62.</strong> After the restart, the first-attempt wait excluding ERPs was 16 ms median and
+        238 ms p99 (run 62: 88 ms and 1.75 s). Part of this is a setup slip: the endpoint reset before runs 65 and 66 didn't run, so both started with rates and lane counts learned
+        in earlier runs (the fraud vendor with 80 lanes, analytics with 40) instead of growing them from 5. That doesn't explain all of it. Run 63, which started from the defaults,
+        measured 23 ms median and 307 ms p99. The code since run 62 adds writes rather than removing them, and run 62's log is no longer available to recheck, so the rest of the cause is open.</p>
+      </div>
+      <div class="tablescroll"><table>
+        <thead><tr><th>Profile</th><th>Deliveries (new events)</th><th>First p50</th><th>First p99</th></tr></thead>
+        <tbody><tr><td><span class="ep-key" style="background:var(--s1)"></span>A · merchant backends</td><td>8,047</td><td>14 ms</td><td>50 ms</td></tr><tr><td><span class="ep-key" style="background:var(--s5)"></span>B · ERP connectors</td><td>640</td><td>1573 ms</td><td>23.6 s</td></tr><tr><td><span class="ep-key" style="background:var(--s2)"></span>C · fraud vendor</td><td>3,660</td><td>14 ms</td><td>239 ms</td></tr><tr><td><span class="ep-key" style="background:var(--s3)"></span>D · analytics</td><td>11,521</td><td>17 ms</td><td>269 ms</td></tr><tr><td><span class="ep-key" style="background:var(--s4)"></span>E · shared hosting</td><td>1,139</td><td>15 ms</td><td>5.4 s</td></tr><tr><td><span class="ep-key" style="background:var(--s6)"></span>F · ops notifiers</td><td>132</td><td>13 ms</td><td>41 ms</td></tr></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Next</p>
+    <h2>What these runs leave open</h2>
+    <ol class="next">
+      <li><h3>Explain the latency change</h3><p>Time each poll (how long, how many events) so run 62's 88 ms median and today's 15–23 ms can be compared from measurements, not guesses.</p></li>
+      <li><h3>Then make it faster</h3><p>One <code>INSERT … SELECT</code> for the fan-out, the claim and read as one <code>UPDATE … RETURNING</code>, state writes batched off the lanes and out from under the endpoint lock, partial indexes for <code>handled = false</code> and <code>state = 'queued'</code>, and parallel ingest that keeps each merchant's events in order.</p></li>
+      <li><h3>3,000 events a second</h3><p>The busiest-day trace, through the database.</p></li>
+    </ol>
+  </section>
+
+  <footer>
+    Logs: run 66 killed process <code>1796468655358performance.csv</code>, <code>1796468655360refusals.csv</code>; restarted process <code>1796468682338performance.csv</code>,
+    <code>1796468682341refusals.csv</code>; run 65 <code>1796468042466*</code> and <code>1796468134792*</code>. Database checked after run 66: <code>event</code> 15,000 rows, all handled;
+    <code>delivery</code> 33,522 rows (33,521 <code>successful</code>, 1 <code>parked</code>); <code>attempt</code> 34,554 rows. Trace: <code>events_15000_200ps.csv</code> (A600 B40 C1 D1 E300 F200, N3000).
+    Tables were truncated before each run, but the endpoint reset didn't run before runs 65 and 66, so their first processes started with pacing learned in earlier runs.
+    Receiver and trace unchanged since v1.0; delivery code at <code>fa69c34</code>. Run 63 (attempts written, nothing killed) and run 64 (the finished trace replayed: all 15,000 events rejected, nothing sent) have no reports.
+  </footer>
+</div>
+<script>
+(function(){
+  const D={"e": [195, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 192, 208, 200, 199, 85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 119, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "d": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 197, 200, 200, 200, 201, 200, 199, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "a": [437, 562, 512, 515, 488, 508, 502, 496, 501, 475, 469, 483, 476, 431, 488, 465, 464, 153, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 308, 563, 458, 453, 486, 488, 459, 457, 456, 466, 477, 459, 451, 453, 449, 492, 464, 479, 451, 470, 467, 449, 448, 461, 445, 446, 464, 455, 475, 448, 464, 443, 455, 451, 468, 466, 461, 460, 449, 463, 483, 474, 445, 462, 456, 462, 471, 470, 410, 382, 365, 377, 395, 388, 386, 390, 397, 382, 41, 15, 18, 11, 8, 9, 5, 7, 6, 1, 3, 3, 1, 4, 0, 2, 2, 3, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 6, 4, 0], "L": 56, "R": 948, "tmax": 155, "kill": 17.420564, "restart": 26.98};
+  const svg=document.getElementById('tl'), hit=document.getElementById('hit'), xh=document.getElementById('xh'), tt=document.getElementById('tt'), cb=document.getElementById('cb');
+  function show(ev){
+    const p=svg.createSVGPoint(); p.x=ev.clientX; p.y=ev.clientY;
+    const q=p.matrixTransform(svg.getScreenCTM().inverse());
+    const i=Math.max(0,Math.min(D.tmax-1,Math.floor((q.x-D.L)/(D.R-D.L)*D.tmax)));
+    const x=D.L+(D.R-D.L)*(i+0.5)/D.tmax;
+    xh.setAttribute('x1',x); xh.setAttribute('x2',x); xh.style.opacity=1;
+    const phase = i < D.kill ? 'first process' : i < D.restart ? 'no process running' : 'restarted process';
+    tt.innerHTML='<div class="tt-h">t+'+i+' s · '+phase+'</div>'+
+      '<div><span class="lk" style="display:inline-block;background:var(--s1)"></span> events stored <b>'+D.e[i]+'</b></div>'+
+      '<div><span class="lk" style="display:inline-block;background:var(--s2)"></span> duplicates rejected <b>'+D.d[i]+'</b></div>'+
+      '<div><span class="lk" style="display:inline-block;background:var(--s3)"></span> attempts started <b>'+D.a[i]+'</b></div>';
+    const r=cb.getBoundingClientRect(); let left=ev.clientX-r.left+14; if(left>r.width-170) left=ev.clientX-r.left-180;
+    tt.style.left=left+'px'; tt.style.top='40px'; tt.style.opacity=1;
+  }
+  hit.addEventListener('mousemove',show);
+  hit.addEventListener('mouseleave',()=>{tt.style.opacity=0; xh.style.opacity=0;});
+})();
+</script>
+</body>
+</html>

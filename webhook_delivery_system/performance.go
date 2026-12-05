@@ -329,3 +329,36 @@ func refusaltracker(rows chan responselog) {
 
 	logsdone <- 1
 }
+func poller(pollchan chan poll) {
+
+	now := strconv.Itoa(int(time.Now().UnixMilli()))
+	final := now + "polldata.csv"
+
+	f, err := os.Create(final)
+
+	if err != nil {
+		panic(err)
+
+	}
+	defer f.Close()
+	file := csv.NewWriter(f)
+	headers := []string{"start", "pollduration", "numevents", "numdeliveries"}
+	file.Write([]string(headers))
+	tick := time.Now()
+	for row := range pollchan {
+		pollstart := strconv.Itoa(int(row.start.UnixMilli()))
+		err = file.Write([]string{pollstart, strconv.Itoa(int(row.time.Microseconds())), strconv.Itoa(row.numevents), strconv.Itoa(row.numdeliveries)})
+
+		if time.Since(tick) >= 1*time.Second {
+			file.Flush()
+			tick = time.Now()
+		}
+		if err != nil {
+			panic(err)
+		}
+
+	}
+	file.Flush()
+
+	logsdone <- 1
+}

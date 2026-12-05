@@ -302,7 +302,7 @@ func (endpoint *endpoint) deliver(current *delivery, lastrelease time.Time) time
 
 		if resp == nil {
 
-			result = 0
+			result = 500
 		} else {
 
 			result = resp.StatusCode

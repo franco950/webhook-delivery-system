@@ -18,7 +18,7 @@ var Numendpoints = 1142
 var tr, _ = http.DefaultTransport.(*http.Transport)
 var custom = tr.Clone()
 var client = &http.Client{Transport: custom, Timeout: 10 * time.Second}
-var logsdone = make(chan int, 4)
+var logsdone = make(chan int, 5)
 var draincalled = make(chan int)
 
 type configuration struct {

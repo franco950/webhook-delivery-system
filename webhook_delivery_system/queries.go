@@ -77,7 +77,19 @@ func (pgxdb *Postgres) Listener(ctx context.Context) error {
 }
 
 // checks for all deliveries that need to be delivered
+type poll struct {
+	start         time.Time
+	time          time.Duration
+	numevents     int
+	numdeliveries int
+}
+
+var pollchan = make(chan poll, 10000)
+
 func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
+	newpoll := poll{}
+	pollstart := time.Now()
+	newpoll.start = pollstart
 	type eventwithtime struct {
 		event
 		eventbornat time.Time
@@ -114,28 +126,28 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	for _, event := range allevents {
 		eventmap[event.id] = event
 
-		query1 := "SELECT endpointid FROM subscriptions WHERE merchantid=$1 and eventtype=$2"
-		rows1, err := pgxdb.pool.Query(ctx, query1, event.merchantID, event.message)
-		if err != nil {
+		//query1 := "SELECT endpointid FROM subscriptions WHERE merchantid=$4 and eventtype=$5"
+		query2 := "INSERT INTO delivery(eventid,endpointid,resourceid) SELECT $1,endpointid,$2 FROM subscriptions WHERE merchantid=$3 and eventtype=$4"
+		if _, err := tx.Exec(ctx, query2, event.id, event.resourceID, event.merchantID, event.message); err != nil {
 			return nil, err
 		}
+		// rows1, err := pgxdb.pool.Query(ctx, query1, event.merchantID, event.message)
+		// if err != nil {
+		// 	return nil, err
+		// }
 
-		for rows1.Next() {
-			var oneid string
-			if err := rows1.Scan(&oneid); err != nil {
-				return nil, err
-			} else {
-				query2 := "INSERT INTO delivery(eventid,endpointid,resourceid) VALUES($1,$2,$3)"
-				if _, err := tx.Exec(ctx, query2, event.id, oneid, event.resourceID); err != nil {
-					return nil, err
-				}
+		// for rows1.Next() {
+		// 	var oneid string
+		// 	if err := rows1.Scan(&oneid); err != nil {
+		// 		return nil, err
+		// 	} else {
 
-			}
-		}
-		if err := rows1.Err(); err != nil {
-			return nil, err
-		}
-		rows1.Close()
+		// 	}
+		// }
+		// if err := rows1.Err(); err != nil {
+		// 	return nil, err
+		// }
+		// rows1.Close()
 
 	}
 	query3 := "UPDATE event set handled=true WHERE id=ANY($1)"
@@ -233,6 +245,12 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	}
 
 	restartflag = false
+	newpoll.numdeliveries = len(deliveries)
+	newpoll.numevents = len(allevents)
+
+	pollend := time.Since(pollstart)
+	newpoll.time = pollend
+	pollchan <- newpoll
 	return deliveries, nil
 }
 func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, error) {
@@ -281,7 +299,11 @@ func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, 
 	return endpointmap, nil
 
 }
+
+var deliverydone = make(chan struct{})
+
 func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*endpoint) {
+
 	check := time.NewTicker(60 * time.Second)
 	defer check.Stop()
 	var newactive []string
@@ -294,11 +316,12 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 		case <-notify:
 
 		case <-check.C:
-		case <-ctx.Done():
+		case done := <-ctx.Done():
+			deliverydone <- done
 			return
 
 		}
-		deliveries, pollerr = pgxdb.PollData(ctx)
+		deliveries, pollerr = pgxdb.PollData(context.Background())
 		if pollerr != nil {
 			log.Fatal(pollerr)
 		} else {

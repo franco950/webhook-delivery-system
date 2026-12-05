@@ -102,7 +102,7 @@ func drainhold() {
 }
 func logdrain() {
 
-	for range 4 {
+	for range 5 {
 		<-logsdone
 
 	}
@@ -144,12 +144,15 @@ func main() {
 	go Generate(context.Background())
 	go pgxdb.Listener(context.Background())
 	restartflag = true
-	go pgxdb.Getdeliveries(context.Background(), endpointmap)
+	ctx, cancel := context.WithCancel(context.Background())
+	go pgxdb.Getdeliveries(ctx, endpointmap)
+
 	go performancetracker(metrics)
 	go gomanager(gologs, done, waiter)
 	go endpointlogger(endpointlogs, done, waiter)
 	go ReceiveEvents(EventChannel, done)
 	go refusaltracker(responsechan)
+	go poller(pollchan)
 	for _, endpoint := range endpoints {
 
 		go endpoint.lanework()
@@ -168,6 +171,9 @@ func main() {
 	close(metrics)
 	close(gologs)
 	close(endpointlogs)
+	cancel()
+	<-deliverydone
+	close(pollchan)
 	logdrain()
 
 }
