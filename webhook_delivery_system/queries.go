@@ -364,10 +364,10 @@ func (pgxdb *Postgres) Updatedelivery(state string, attempt attempt, delivery *d
 func (pgxdb *Postgres) UpdateResource(event event) {}
 
 func (pgxdb *Postgres) UpdateEndpoint(endpoint *endpoint) {
-	query := "UPDATE endpoint SET(lanecount=$1,learnedrate=$2) WHERE urlstring=$3"
+	query := "UPDATE endpoint SET lanecount=$1,learnedrate=$2 WHERE id=$3"
 	lanecount := endpoint.lanecount.Load()
 	ratelimit := endpoint.ratelimit.Load()
-	_, err := pgxdb.pool.Exec(context.Background(), query, lanecount, ratelimit, endpoint.url)
+	_, err := pgxdb.pool.Exec(context.Background(), query, lanecount, ratelimit, endpoint.id)
 	if err != nil {
 		log.Fatal(err)
 	}
