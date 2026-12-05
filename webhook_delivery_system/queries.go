@@ -149,8 +149,8 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	var deliveries []*delivery
 	allowedstates := []string{delstatus.queued, delstatus.delivering, delstatus.retry_wait}
 	queuedstate := []string{delstatus.queued}
-	query4a := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
-	query4b := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
+	query4a := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
+	query4b := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
 	var query4 string
 	var args []string
 	if restartflag == true {
@@ -170,11 +170,9 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	for rows4.Next() {
 
 		var newdelivery delivery
-		if err := rows4.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID); err != nil {
+		if err := rows4.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID, &newdelivery.eventbornat, &newdelivery.message); err != nil {
 			return nil, err
 		}
-		newdelivery.eventbornat = eventmap[newdelivery.eventid].eventbornat
-		newdelivery.message = eventmap[newdelivery.eventid].message
 		newdelivery.trydone.Store(false)
 		deliveries = append(deliveries, &newdelivery)
 
@@ -321,21 +319,59 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 	}
 
 }
-func (pgxdb *Postgres) NewEndpoint(endpoint *endpoint)                 {}
-func (pgxdb *Postgres) NewDelivery(delivery *delivery)                 {}
-func (pgxdb *Postgres) NewAttempt(attempt)                             {}
+func (pgxdb *Postgres) NewEndpoint(endpoint *endpoint) {}
+func (pgxdb *Postgres) NewDelivery(delivery *delivery) {}
+
 func (pgxdb *Postgres) NewSubscription(event event, endpointid string) {}
 
-func (pgxdb *Postgres) Updatedelivery(deliveryIds []string, state string) {
-	query := "UPDATE delivery SET state=$1 where id=ANY($2)"
-	_, err := pgxdb.pool.Exec(context.Background(), query, state, deliveryIds)
+func (pgxdb *Postgres) Updatedelivery(state string, attempt attempt, delivery *delivery, attemptcount int) {
+	tx, err := pgxdb.pool.Begin(context.Background())
+
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	var retryat time.Time
+	var query string
+	if state == delstatus.retry_wait {
+		retryat = delivery.retryAt
+		query := "UPDATE delivery SET state=$1,attemptcount=$2,retryat=$3 where id=$4"
+		_, err = tx.Exec(context.Background(), query, state, attemptcount, retryat, delivery.id)
+	} else {
+		query := "UPDATE delivery SET state=$1,attemptcount=$2 where id=$3"
+		_, err = tx.Exec(context.Background(), query, state, attemptcount, delivery.id)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	var e *string
+	if attempt.err != nil {
+		str := attempt.err.Error()
+		e = &str
+	}
+	query = "INSERT INTO attempt(deliveryid,attempttime,error,statuscode,durationms) values ($1, $2, $3, $4, $5)"
+	_, err = tx.Exec(context.Background(), query, delivery.id, attempt.timestamp, &e, attempt.status, attempt.duration.Milliseconds())
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	err = tx.Commit(context.Background())
 	if err != nil {
 		log.Fatal(err)
 	}
 }
 func (pgxdb *Postgres) UpdateResource(event event) {}
 
-func (pgxdb *Postgres) UpdateEndpoint(endpoint *endpoint) {}
+func (pgxdb *Postgres) UpdateEndpoint(endpoint *endpoint) {
+	query := "UPDATE endpoint SET(lanecount=$1,learnedrate=$2) WHERE urlstring=$3"
+	lanecount := endpoint.lanecount.Load()
+	ratelimit := endpoint.ratelimit.Load()
+	_, err := pgxdb.pool.Exec(context.Background(), query, lanecount, ratelimit, endpoint.url)
+	if err != nil {
+		log.Fatal(err)
+	}
+}
 
 func MyPostgresSetup() *Postgres {
 	url := os.Getenv("DATABASE_URL")

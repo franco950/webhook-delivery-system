@@ -116,6 +116,7 @@ func (endpoint *endpoint) checkpace() {
 		if last.response < 300 && time.Duration(endpoint.ratelimit.Load())*(time.Millisecond) > last.attemptduration {
 			if before.response < 300 && before.reducecalled == false && endpoint.ratelimit.Load() > int32(configs.checkpacetime) {
 				endpoint.ratelimit.Add(-int32(configs.checkpacetime))
+				pgxdb.UpdateEndpoint(endpoint)
 			}
 		}
 
@@ -129,6 +130,7 @@ func (endpoint *endpoint) reducepace() {
 	} else {
 
 		endpoint.ratelimit.Add(int32(configs.reducepacetime))
+		pgxdb.UpdateEndpoint(endpoint)
 
 	}
 
@@ -205,6 +207,7 @@ func (endpoint *endpoint) resizelane() {
 
 	endpoint.resizeongoing.Store(false)
 	close(endpoint.resizedone)
+	pgxdb.UpdateEndpoint(endpoint)
 
 }
 func (endpoint *endpoint) lanehold() {
@@ -282,12 +285,13 @@ func (endpoint *endpoint) deliver(current *delivery, lastrelease time.Time) time
 
 		endpoint.mu.Unlock()
 		var att = attempt{time.Now(), err, resp.StatusCode, duration}
+
 		current.attempts = append(current.attempts, att)
 
 		row := metric{current.id, current.eventid, current.eventbornat, endpoint.id, path.Base(endpoint.url), current.message, current.resourceID, att.timestamp, att.err, att.status, att.duration, current.retryAt, parking}
 		metrics <- row
-		deliverylist := []string{current.id}
-		pgxdb.Updatedelivery(deliverylist, delstatus.successful)
+
+		pgxdb.Updatedelivery(delstatus.successful, att, current, len(current.attempts))
 
 		return lastrelease
 
@@ -334,8 +338,8 @@ func (endpoint *endpoint) deliver(current *delivery, lastrelease time.Time) time
 				endpoint.resourcemap[current.resourceID] = append(endpoint.resourcemap[current.resourceID], current)
 			}
 			endpoint.mu.Unlock()
-			deliverylist := []string{current.id}
-			pgxdb.Updatedelivery(deliverylist, delstatus.retry_wait)
+
+			pgxdb.Updatedelivery(delstatus.retry_wait, att, current, len(current.attempts))
 
 		} else {
 			if len(current.attempts) >= configs.maxattempts {
@@ -345,8 +349,8 @@ func (endpoint *endpoint) deliver(current *delivery, lastrelease time.Time) time
 
 				parking = len(endpoint.parked)
 				endpoint.mu.Unlock()
-				deliverylist := []string{current.id}
-				pgxdb.Updatedelivery(deliverylist, delstatus.parked)
+
+				pgxdb.Updatedelivery(delstatus.parked, att, current, len(current.attempts))
 
 			}
 		}
@@ -370,8 +374,8 @@ func (endpoint *endpoint) deliver(current *delivery, lastrelease time.Time) time
 		endpoint.parked = append(endpoint.parked, current)
 		parking = len(endpoint.parked)
 		endpoint.mu.Unlock()
-		deliverylist := []string{current.id}
-		pgxdb.Updatedelivery(deliverylist, delstatus.parked)
+
+		pgxdb.Updatedelivery(delstatus.parked, att, current, len(current.attempts))
 
 		row := metric{current.id, current.eventid, current.eventbornat, endpoint.id, path.Base(endpoint.url), current.message, current.resourceID, att.timestamp, att.err, att.status, att.duration, current.retryAt, parking}
 		metrics <- row
