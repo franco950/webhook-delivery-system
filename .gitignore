@@ -6,6 +6,7 @@
 *refusals.csv
 *endpointsnap.csv
 *goroutinecount.csv
+*polldata.csv
 run.log
 
 # CPU profiles from new runs (the ones in docs/runs are kept)

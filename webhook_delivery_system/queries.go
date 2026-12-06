@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -126,28 +127,10 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	for _, event := range allevents {
 		eventmap[event.id] = event
 
-		//query1 := "SELECT endpointid FROM subscriptions WHERE merchantid=$4 and eventtype=$5"
 		query2 := "INSERT INTO delivery(eventid,endpointid,resourceid) SELECT $1,endpointid,$2 FROM subscriptions WHERE merchantid=$3 and eventtype=$4"
 		if _, err := tx.Exec(ctx, query2, event.id, event.resourceID, event.merchantID, event.message); err != nil {
 			return nil, err
 		}
-		// rows1, err := pgxdb.pool.Query(ctx, query1, event.merchantID, event.message)
-		// if err != nil {
-		// 	return nil, err
-		// }
-
-		// for rows1.Next() {
-		// 	var oneid string
-		// 	if err := rows1.Scan(&oneid); err != nil {
-		// 		return nil, err
-		// 	} else {
-
-		// 	}
-		// }
-		// if err := rows1.Err(); err != nil {
-		// 	return nil, err
-		// }
-		// rows1.Close()
 
 	}
 	query3 := "UPDATE event set handled=true WHERE id=ANY($1)"
@@ -160,88 +143,106 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 
 	var deliveries []*delivery
 	allowedstates := []string{delstatus.queued, delstatus.delivering, delstatus.retry_wait}
-	queuedstate := []string{delstatus.queued}
-	query4a := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
-	query4b := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
+
+	query4a := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype,delivery.state  FROM delivery join event on delivery.eventid=event.id WHERE state ='queued' ORDER BY event.seq"
+	query4b := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype,delivery.state  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
 	var query4 string
 	var args []string
+	var rows4 pgx.Rows
 	if restartflag == true {
 		query4 = query4b
 		args = allowedstates
+		rows4, err = pgxdb.pool.Query(ctx, query4, args)
 
 	} else {
 		query4 = query4a
-		args = queuedstate
+		rows4, err = pgxdb.pool.Query(ctx, query4)
 
 	}
-	rows4, err := pgxdb.pool.Query(ctx, query4, args)
+
 	if err != nil {
 		return nil, err
 	}
 	defer rows4.Close()
-	for rows4.Next() {
 
+	var deliverystate string
+	var delcount = make(map[*delivery]string)
+	for rows4.Next() {
 		var newdelivery delivery
-		if err := rows4.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID, &newdelivery.eventbornat, &newdelivery.message); err != nil {
+
+		if err := rows4.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID, &newdelivery.eventbornat, &newdelivery.message, &deliverystate); err != nil {
 			return nil, err
 		}
+
 		newdelivery.trydone.Store(false)
 		deliveries = append(deliveries, &newdelivery)
+		delcount[&newdelivery] = deliverystate
 
 		deliverymap[newdelivery.id] = &newdelivery
 	}
 	if err := rows4.Err(); err != nil {
 		return nil, err
 	}
+
 	query5 := "SELECT deliveryid,attempttime,error,statuscode,durationms FROM attempt WHERE deliveryid = ANY($1);"
 
 	includelist := []string{}
+	attemptlist := []string{}
 	for _, delivery := range deliveries {
 		includelist = append(includelist, delivery.id)
+		if delcount[delivery] != delstatus.queued {
+			attemptlist = append(attemptlist, delivery.id)
+
+		}
 	}
-	rows5, err := pgxdb.pool.Query(ctx, query5, includelist)
-	if err != nil {
-		return nil, err
-	}
-	defer rows5.Close()
-	for rows5.Next() {
 
-		var status *int32
-		var duration *time.Duration
-		var timestamp *time.Time
-		var attempterr *string
-
-		var deliveryid string
-
-		err := rows5.Scan(&deliveryid, &timestamp, &attempterr, &status, &duration)
+	if len(attemptlist) > 0 {
+		rows5, err := pgxdb.pool.Query(ctx, query5, attemptlist)
 		if err != nil {
 			return nil, err
 		}
-		var newerr error
-		if attempterr != nil {
-			newerr = errors.New(*attempterr)
-		}
-		var newstatus int
-		if status != nil {
-			newstatus = int(*status)
-		}
-		var newduration time.Duration
-		if duration != nil {
-			newduration = *duration
-			newduration *= time.Millisecond
-		}
-		newattempt := attempt{timestamp: *timestamp, err: newerr, status: newstatus, duration: newduration}
+		defer rows5.Close()
+		for rows5.Next() {
 
-		deliverymap[deliveryid].attempts = append(deliverymap[deliveryid].attempts, newattempt)
+			var status *int32
+			var duration *time.Duration
+			var timestamp *time.Time
+			var attempterr *string
 
+			var deliveryid string
+
+			err := rows5.Scan(&deliveryid, &timestamp, &attempterr, &status, &duration)
+			if err != nil {
+				return nil, err
+			}
+			var newerr error
+			if attempterr != nil {
+				newerr = errors.New(*attempterr)
+			}
+			var newstatus int
+			if status != nil {
+				newstatus = int(*status)
+			}
+			var newduration time.Duration
+			if duration != nil {
+				newduration = *duration
+				newduration *= time.Millisecond
+			}
+			newattempt := attempt{timestamp: *timestamp, err: newerr, status: newstatus, duration: newduration}
+
+			deliverymap[deliveryid].attempts = append(deliverymap[deliveryid].attempts, newattempt)
+
+		}
+		if err := rows5.Err(); err != nil {
+			return nil, err
+		}
 	}
-	if err := rows5.Err(); err != nil {
-		return nil, err
-	}
-	query6 := "UPDATE delivery set state='delivering' WHERE id = ANY($1);"
-	_, err = pgxdb.pool.Exec(ctx, query6, includelist)
-	if err != nil {
-		return nil, err
+	if len(includelist) > 0 {
+		query6 := "UPDATE delivery set state='delivering' WHERE id = ANY($1);"
+		_, err = pgxdb.pool.Exec(ctx, query6, includelist)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	restartflag = false
