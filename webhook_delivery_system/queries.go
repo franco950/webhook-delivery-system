@@ -190,7 +190,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	attemptlist := []string{}
 	for _, delivery := range deliveries {
 		includelist = append(includelist, delivery.id)
-		if delcount[delivery] != delstatus.queued {
+		if delcount[delivery] != delstatus.queued && restartflag == true {
 			attemptlist = append(attemptlist, delivery.id)
 
 		}
@@ -237,7 +237,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 			return nil, err
 		}
 	}
-	if len(includelist) > 0 {
+	if len(includelist) > 0 && restartflag == true {
 		query6 := "UPDATE delivery set state='delivering' WHERE id = ANY($1);"
 		_, err = pgxdb.pool.Exec(ctx, query6, includelist)
 		if err != nil {
