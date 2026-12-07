@@ -144,7 +144,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	var deliveries []*delivery
 	allowedstates := []string{delstatus.queued, delstatus.delivering, delstatus.retry_wait}
 
-	query4a := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype,delivery.state  FROM delivery join event on delivery.eventid=event.id WHERE state ='queued' ORDER BY event.seq"
+	query4a := " WITH claimed as (UPDATE delivery set state='delivering' FROM  event WHERE delivery.eventid=event.id AND state ='queued'  RETURNING delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype,delivery.state,event.seq) SELECT id,eventid,endpointid,resourceid,eventbornat,eventtype,state FROM claimed ORDER BY seq"
 	query4b := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype,delivery.state  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
 	var query4 string
 	var args []string
