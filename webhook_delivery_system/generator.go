@@ -3,12 +3,15 @@ package main
 import (
 	"context"
 	"encoding/csv"
+	"fmt"
 	"io"
 	"os"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type sender struct {
@@ -30,7 +33,7 @@ var Subscriptions = map[string][]string{}
 
 func readevents() {
 
-	file, filerror := os.Open("../tracegen/traces/A600_B40_C1_D1_E300_F200_N3000/events_15000_200ps.csv")
+	file, filerror := os.Open("../tracegen/traces/A600_B40_C1_D1_E300_F200_N3000/events_300000_3000ps.csv")
 	if filerror != nil {
 		panic(filerror)
 	}
@@ -71,7 +74,10 @@ func readevents() {
 
 }
 
+var ingestticker = time.NewTicker(20 * time.Millisecond)
+
 func Generate(ctx context.Context) {
+	ingest := pgx.Batch{}
 
 	readevents()
 	start := time.Now()
@@ -85,12 +91,12 @@ func Generate(ctx context.Context) {
 		var ingesterr error
 		if when.Before(now) {
 
-			ingesterr = pgxdb.IngestData(ctx, time.Now(), one.event)
+			ingesterr = pgxdb.IngestData(ctx, ingestticker.C, &ingest, time.Now(), one.event)
 
 			//EventChannel <- one.event
 		} else {
 			time.Sleep(time.Until(when))
-			ingesterr = pgxdb.IngestData(ctx, time.Now(), one.event)
+			ingesterr = pgxdb.IngestData(ctx, ingestticker.C, &ingest, time.Now(), one.event)
 
 		}
 		if ingesterr != nil {
@@ -99,11 +105,16 @@ func Generate(ctx context.Context) {
 			responsechan <- newlog
 
 		} else {
-			newlog := responselog{time.Now(), one.event.id, one.event.merchantID, "success"}
+			newlog := responselog{time.Now(), one.event.id, one.event.merchantID, "success or no flush"}
 			responsechan <- newlog
 		}
 
 	}
+	err := flushbatch(context.Background(), &ingest)
+	if err != nil {
+		fmt.Println(err)
+	}
+
 	quit <- syscall.SIGINT
 
 }

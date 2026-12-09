@@ -19,12 +19,8 @@ type Postgres struct {
 }
 
 // stored data from the channel to db
-func (pgxdb *Postgres) IngestData(ctx context.Context, eventbornat time.Time, event event) error {
-	tx, err := pgxdb.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
+
+func (pgxdb *Postgres) IngestData(ctx context.Context, tic <-chan time.Time, ingest *pgx.Batch, eventbornat time.Time, event event) error {
 	var newmessage any
 	if message, err := json.Marshal(event.message); err != nil {
 		return err
@@ -35,20 +31,34 @@ func (pgxdb *Postgres) IngestData(ctx context.Context, eventbornat time.Time, ev
 	resourcetype := resource[0]
 	resourcestate := resource[1]
 	query1 := "INSERT INTO resource(id,merchantid,resourcetype,resourcestate) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET resourcestate=$4"
-	if _, err := tx.Exec(ctx, query1, event.resourceID, event.merchantID, resourcetype, resourcestate); err != nil {
-		return err
-	}
+	ingest.Queue(query1, event.resourceID, event.merchantID, resourcetype, resourcestate)
+
 	query2 := "INSERT INTO event(id,eventtype,merchantid,resourceid,message,eventbornat) VALUES($1,$2,$3,$4,$5,$6);"
-	if _, err := tx.Exec(ctx, query2, event.id, event.message, event.merchantID, event.resourceID, newmessage, eventbornat); err != nil {
-		return err
+	ingest.Queue(query2, event.id, event.message, event.merchantID, event.resourceID, newmessage, eventbornat)
+
+	select {
+	case <-tic:
+		err := flushbatch(context.Background(), ingest)
+		if err != nil {
+			fmt.Println(err)
+		}
+
+	default:
 	}
+
+	return nil
+
+}
+func flushbatch(ctx context.Context, ingest *pgx.Batch) error {
 	query3 := "SELECT pg_notify('new_events', '')"
-	if _, err := tx.Exec(ctx, query3); err != nil {
+	ingest.Queue(query3)
+	send := pgxdb.pool.SendBatch(ctx, ingest)
+
+	if err := send.Close(); err != nil {
 		return err
 	}
-
-	return tx.Commit(ctx)
-
+	*ingest = pgx.Batch{}
+	return nil
 }
 
 var notify = make(chan int, 1)
@@ -226,6 +236,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	pollchan <- newpoll
 	return deliveries, nil
 }
+
 func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, error) {
 
 	query := "SELECT   id,urlstring,lanecount,consecfailures,learnedrate,registeredrate FROM endpoint WHERE active=true ORDER BY id::int"
