@@ -301,6 +301,7 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 
 		case <-check.C:
 		case done := <-ctx.Done():
+
 			deliverydone <- done
 			return
 
@@ -331,25 +332,62 @@ func (pgxdb *Postgres) NewDelivery(delivery *delivery) {}
 
 func (pgxdb *Postgres) NewSubscription(event event, endpointid string) {}
 
-func (pgxdb *Postgres) Updatedelivery(state string, attempt attempt, delivery *delivery, attemptcount int) {
-	tx, err := pgxdb.pool.Begin(context.Background())
+var deliverybatch = &pgx.Batch{}
+var deliverytic = time.NewTicker(100 * time.Millisecond)
 
-	if err != nil {
-		log.Fatal(err)
+type updatevars struct {
+	state        string
+	attempt      attempt
+	delivery     *delivery
+	attemptcount int
+}
+
+var updatechan = make(chan updatevars, 5000)
+var batchdone = make(chan struct{})
+
+func batchdeliveries() {
+	for {
+		select {
+		case vars, ok := <-updatechan:
+			if ok == false {
+				sendbatch()
+				batchdone <- struct{}{}
+				return
+
+			} else {
+				pgxdb.Updatedelivery(vars.state, vars.attempt, vars.delivery, vars.attemptcount)
+
+			}
+
+		case <-deliverytic.C:
+			if deliverybatch.Len() > 0 {
+				sendbatch()
+				*deliverybatch = pgx.Batch{}
+			}
+
+		}
 	}
-	defer tx.Rollback(context.Background())
+
+}
+func sendbatch() {
+	send := pgxdb.pool.SendBatch(context.Background(), deliverybatch)
+	if err := send.Close(); err != nil {
+		fmt.Println(err)
+	}
+}
+
+func (pgxdb *Postgres) Updatedelivery(state string, attempt attempt, delivery *delivery, attemptcount int) {
+
 	var retryat time.Time
 	var query string
 	if state == delstatus.retry_wait {
 		retryat = delivery.retryAt
 		query := "UPDATE delivery SET state=$1,attemptcount=$2,retryat=$3 where id=$4"
-		_, err = tx.Exec(context.Background(), query, state, attemptcount, retryat, delivery.id)
+		deliverybatch.Queue(query, state, attemptcount, retryat, delivery.id)
+
 	} else {
 		query := "UPDATE delivery SET state=$1,attemptcount=$2 where id=$3"
-		_, err = tx.Exec(context.Background(), query, state, attemptcount, delivery.id)
-	}
-	if err != nil {
-		log.Fatal(err)
+		deliverybatch.Queue(query, state, attemptcount, delivery.id)
 	}
 
 	var e *string
@@ -358,15 +396,8 @@ func (pgxdb *Postgres) Updatedelivery(state string, attempt attempt, delivery *d
 		e = &str
 	}
 	query = "INSERT INTO attempt(deliveryid,attempttime,error,statuscode,durationms) values ($1, $2, $3, $4, $5)"
-	_, err = tx.Exec(context.Background(), query, delivery.id, attempt.timestamp, &e, attempt.status, attempt.duration.Milliseconds())
-	if err != nil {
-		log.Fatal(err)
-	}
+	deliverybatch.Queue(query, delivery.id, attempt.timestamp, &e, attempt.status, attempt.duration.Milliseconds())
 
-	err = tx.Commit(context.Background())
-	if err != nil {
-		log.Fatal(err)
-	}
 }
 func (pgxdb *Postgres) UpdateResource(event event) {}
 

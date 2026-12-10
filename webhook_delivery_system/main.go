@@ -146,6 +146,7 @@ func main() {
 	restartflag = true
 	ctx, cancel := context.WithCancel(context.Background())
 	go pgxdb.Getdeliveries(ctx, endpointmap)
+	go batchdeliveries()
 
 	go performancetracker(metrics)
 	go gomanager(gologs, done, waiter)
@@ -167,12 +168,14 @@ func main() {
 	drainhold()
 	close(done)
 	waiter.Wait()
+	close(updatechan)
 	close(responsechan)
 	close(metrics)
 	close(gologs)
 	close(endpointlogs)
 	cancel()
 	<-deliverydone
+	<-batchdone
 	close(pollchan)
 	logdrain()
 
