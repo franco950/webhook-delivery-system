@@ -40,7 +40,7 @@ func (pgxdb *Postgres) IngestData(ctx context.Context, tic <-chan time.Time, ing
 	case <-tic:
 		err := flushbatch(context.Background(), ingest)
 		if err != nil {
-			fmt.Println(err)
+			log.Fatal(err)
 		}
 
 	default:
@@ -372,7 +372,7 @@ func batchdeliveries() {
 func sendbatch() {
 	send := pgxdb.pool.SendBatch(context.Background(), deliverybatch)
 	if err := send.Close(); err != nil {
-		fmt.Println(err)
+		log.Fatal(err)
 	}
 }
 
