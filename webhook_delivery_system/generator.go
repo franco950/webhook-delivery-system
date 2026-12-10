@@ -32,7 +32,8 @@ var EventChannel = make(chan event)
 var Subscriptions = map[string][]string{}
 
 func readevents() {
-
+	//events_15000_200ps.csv
+	//events_300000_3000ps.csv
 	file, filerror := os.Open("../tracegen/traces/A600_B40_C1_D1_E300_F200_N3000/events_300000_3000ps.csv")
 	if filerror != nil {
 		panic(filerror)
