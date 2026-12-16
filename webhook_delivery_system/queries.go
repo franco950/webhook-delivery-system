@@ -104,7 +104,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 
 	deliverymap := make(map[string]*delivery)
 
-	query0 := "WITH eventrows as (UPDATE event SET handled=true WHERE handled=false RETURNING *) INSERT INTO delivery(eventid,endpointid,resourceid) SELECT eventrows.id,subscriptions.endpointid,eventrows.resourceid FROM subscriptions join eventrows ON subscriptions.merchantid=eventrows.merchantid AND subscriptions.eventtype=eventrows.eventtype RETURNING delivery.eventid"
+	query0 := "WITH eventrows as (UPDATE event SET handled=true WHERE id in (SELECT * FROM event WHERE handled=false LIMIT 1000 ) RETURNING *) INSERT INTO delivery(eventid,endpointid,resourceid) SELECT eventrows.id,subscriptions.endpointid,eventrows.resourceid FROM subscriptions join eventrows ON subscriptions.merchantid=eventrows.merchantid AND subscriptions.eventtype=eventrows.eventtype RETURNING delivery.eventid"
 	rows, err := pgxdb.pool.Query(ctx, query0)
 	if err != nil {
 		return nil, err
@@ -158,6 +158,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 
 		newdelivery.trydone.Store(false)
 		deliveries = append(deliveries, &newdelivery)
+
 		delcount[&newdelivery] = deliverystate
 
 		deliverymap[newdelivery.id] = &newdelivery
@@ -289,6 +290,7 @@ var deliverydone = make(chan struct{})
 func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*endpoint) {
 
 	check := time.NewTicker(60 * time.Second)
+	flush := time.NewTicker(100 * time.Millisecond)
 	defer check.Stop()
 	var newactive []string
 	for {
@@ -298,8 +300,19 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 
 		select {
 		case <-notify:
+		case <-flush.C:
+			for _, ep := range endpoints {
+
+				if len(ep.deliverybank) > 0 {
+					ep.bankflush()
+
+				}
+
+			}
+			continue
 
 		case <-check.C:
+
 		case done := <-ctx.Done():
 
 			deliverydone <- done
@@ -317,8 +330,20 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 				if ok == false {
 					log.Fatal("error getting a deivery inside getdeliveries")
 
+				} else if len(ep.queue) < configs.endpointcap {
+					if len(ep.deliverybank) == 0 {
+						ep.queue <- delivery
+					} else {
+						ep.deliverybank = append(ep.deliverybank, delivery)
+						flusher.Add(1)
+						ep.bankflush()
+
+					}
+
 				} else {
-					ep.queue <- delivery
+					ep.deliverybank = append(ep.deliverybank, delivery)
+					flusher.Add(1)
+
 				}
 
 			}

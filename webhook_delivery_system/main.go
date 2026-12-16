@@ -56,6 +56,9 @@ func register(url string) *endpoint {
 }
 
 func drainhold() {
+	for flusher.Load() > 0 {
+		time.Sleep(5 * time.Second)
+	}
 	for _, v := range endpoints {
 
 		for len(v.queue) > 0 {
@@ -117,6 +120,7 @@ func main() {
 
 	custom.MaxIdleConnsPerHost = 1000
 	custom.MaxIdleConns = 1000
+	custom.MaxConnsPerHost = 400
 	custom.IdleConnTimeout = 10 * time.Second
 
 	//endpointcount := 0

@@ -79,6 +79,7 @@ type endpoint struct {
 	resizedone     chan int
 	resizeack      chan int
 	resizewake     chan int
+	deliverybank   []*delivery
 }
 type history struct {
 	moment          time.Time

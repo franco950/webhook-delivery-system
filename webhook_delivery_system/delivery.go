@@ -7,6 +7,7 @@ import (
 	"hash/maphash"
 	"io"
 	"path"
+	"sync/atomic"
 	"time"
 )
 
@@ -388,4 +389,22 @@ func (endpoint *endpoint) getlaneid(delivery *delivery) int {
 	h := maphash.String(seed, delivery.resourceID)
 	laneid := h % uint64(endpoint.lanecount.Load())
 	return int(laneid)
+}
+
+var flusher atomic.Int32
+
+func (ep *endpoint) bankflush() {
+
+	available := configs.endpointcap - len(ep.queue)
+
+	for range available {
+		if len(ep.deliverybank) > 0 {
+
+			ep.queue <- ep.deliverybank[0]
+			ep.deliverybank = ep.deliverybank[1:]
+			flusher.Add(-1)
+
+		}
+	}
+
 }
