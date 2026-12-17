@@ -103,59 +103,74 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	newpoll.start = pollstart
 
 	deliverymap := make(map[string]*delivery)
-
-	query0 := "WITH eventrows as (UPDATE event SET handled=true WHERE id in (SELECT * FROM event WHERE handled=false LIMIT 1000 ) RETURNING *) INSERT INTO delivery(eventid,endpointid,resourceid) SELECT eventrows.id,subscriptions.endpointid,eventrows.resourceid FROM subscriptions join eventrows ON subscriptions.merchantid=eventrows.merchantid AND subscriptions.eventtype=eventrows.eventtype RETURNING delivery.eventid"
-	rows, err := pgxdb.pool.Query(ctx, query0)
-	if err != nil {
-		return nil, err
-	}
 	var eventids = make(map[string]string)
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		err := rows.Scan(&id)
-		if err != nil {
-			return nil, err
-		}
-		eventids[id] = id
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
 	var deliveries []*delivery
+
+	var delcount = make(map[*delivery]string)
+	var deliverystate string
+
 	allowedstates := []string{delstatus.queued, delstatus.delivering, delstatus.retry_wait}
 
-	query4a := " WITH claimed as (UPDATE delivery set state='delivering' FROM  event WHERE delivery.eventid=event.id AND state ='queued'  RETURNING delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype,delivery.state,event.seq) SELECT id,eventid,endpointid,resourceid,eventbornat,eventtype,state FROM claimed ORDER BY seq"
 	query4b := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype,delivery.state  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
 	var query4 string
 	var args []string
 	var rows4 pgx.Rows
+	var err error
+
 	if restartflag == true {
 		query4 = query4b
 		args = allowedstates
 		rows4, err = pgxdb.pool.Query(ctx, query4, args)
+		if err != nil {
+			return nil, err
+		}
+		defer rows4.Close()
+		for rows4.Next() {
+			var newdelivery delivery
 
-	} else {
-		query4 = query4a
-		rows4, err = pgxdb.pool.Query(ctx, query4)
+			if err := rows4.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID, &newdelivery.eventbornat, &newdelivery.message, &deliverystate); err != nil {
+				return nil, err
+			}
 
-	}
+			newdelivery.trydone.Store(false)
+			deliveries = append(deliveries, &newdelivery)
 
-	if err != nil {
-		return nil, err
-	}
-	defer rows4.Close()
+			delcount[&newdelivery] = deliverystate
 
-	var deliverystate string
-	var delcount = make(map[*delivery]string)
-	for rows4.Next() {
-		var newdelivery delivery
-
-		if err := rows4.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID, &newdelivery.eventbornat, &newdelivery.message, &deliverystate); err != nil {
+			deliverymap[newdelivery.id] = &newdelivery
+		}
+		if err := rows4.Err(); err != nil {
 			return nil, err
 		}
 
+	}
+
+	query0 := `WITH eventrows as (UPDATE event SET handled=true WHERE handled=false RETURNING *),
+
+	deliveryrows as (INSERT INTO delivery(eventid,endpointid,resourceid,state) 
+	SELECT eventrows.id,subscriptions.endpointid,eventrows.resourceid,'delivering' 
+	FROM subscriptions join eventrows 
+	ON subscriptions.merchantid=eventrows.merchantid 
+	AND subscriptions.eventtype=eventrows.eventtype 
+	RETURNING delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,delivery.state)
+
+	SELECT deliveryrows.id,deliveryrows.eventid,deliveryrows.endpointid,deliveryrows.resourceid,event.eventbornat,event.eventtype,deliveryrows.state
+	FROM deliveryrows join event on event.id=deliveryrows.eventid
+	ORDER BY event.seq`
+	rows, err := pgxdb.pool.Query(ctx, query0)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+	for rows.Next() {
+		var newdelivery delivery
+
+		err := rows.Scan(&newdelivery.id, &newdelivery.eventid, &newdelivery.endpointid, &newdelivery.resourceID, &newdelivery.eventbornat, &newdelivery.message, &deliverystate)
+		if err != nil {
+			return nil, err
+		}
+		eventids[newdelivery.eventid] = newdelivery.eventid
 		newdelivery.trydone.Store(false)
 		deliveries = append(deliveries, &newdelivery)
 
@@ -163,7 +178,8 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 
 		deliverymap[newdelivery.id] = &newdelivery
 	}
-	if err := rows4.Err(); err != nil {
+
+	if err = rows.Err(); err != nil {
 		return nil, err
 	}
 
@@ -401,27 +417,40 @@ func sendbatch() {
 	}
 }
 
+type batchdata struct {
+	state        string
+	attemptcount int
+	retryat      time.Time
+	deliveryid   string
+	attempt      attempt
+	delivery     *delivery
+}
+
+var batchlist []batchdata
+
 func (pgxdb *Postgres) Updatedelivery(state string, attempt attempt, delivery *delivery, attemptcount int) {
 
 	var retryat time.Time
-	var query string
-	if state == delstatus.retry_wait {
-		retryat = delivery.retryAt
-		query := "UPDATE delivery SET state=$1,attemptcount=$2,retryat=$3 where id=$4"
-		deliverybatch.Queue(query, state, attemptcount, retryat, delivery.id)
-
-	} else {
-		query := "UPDATE delivery SET state=$1,attemptcount=$2 where id=$3"
-		deliverybatch.Queue(query, state, attemptcount, delivery.id)
-	}
 
 	var e *string
 	if attempt.err != nil {
 		str := attempt.err.Error()
 		e = &str
 	}
-	query = "INSERT INTO attempt(deliveryid,attempttime,error,statuscode,durationms) values ($1, $2, $3, $4, $5)"
-	deliverybatch.Queue(query, delivery.id, attempt.timestamp, &e, attempt.status, attempt.duration.Milliseconds())
+	if state == delstatus.retry_wait {
+		retryat = delivery.retryAt
+		data := batchdata{state, attemptcount, retryat, delivery.id, attemptcount}
+
+		query := `with deliveryrow as (UPDATE delivery SET state=$1,attemptcount=$2, retryat=$3 where id=$4 RETURNING delivery.id)
+		INSERT INTO attempt(deliveryid,attempttime,error,statuscode,durationms) SELECT id,$5, $6, $7, $8 FROM deliveryrow `
+		deliverybatch.Queue(query, state, attemptcount, retryat, delivery.id, attempt.timestamp, e, attempt.status, attempt.duration.Milliseconds())
+
+	} else {
+		query := `with deliveryrow as (UPDATE delivery SET state=$1,attemptcount=$2  where id=$3 RETURNING delivery.id)
+		INSERT INTO attempt(deliveryid,attempttime,error,statuscode,durationms) SELECT id,$4, $5, $6, $7 FROM deliveryrow`
+		deliverybatch.Queue(query, state, attemptcount, delivery.id, attempt.timestamp, e, attempt.status, attempt.duration.Milliseconds())
+
+	}
 
 }
 func (pgxdb *Postgres) UpdateResource(event event) {}

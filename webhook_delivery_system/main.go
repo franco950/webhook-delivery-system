@@ -118,9 +118,9 @@ var restartflag bool
 func main() {
 	go http.ListenAndServe("localhost:6060", nil)
 
-	custom.MaxIdleConnsPerHost = 1000
-	custom.MaxIdleConns = 1000
-	custom.MaxConnsPerHost = 400
+	custom.MaxIdleConnsPerHost = 2000
+	custom.MaxIdleConns = 2000
+	custom.MaxConnsPerHost = 2000
 	custom.IdleConnTimeout = 10 * time.Second
 
 	//endpointcount := 0
