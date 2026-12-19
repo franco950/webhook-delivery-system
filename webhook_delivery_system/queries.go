@@ -373,7 +373,6 @@ func (pgxdb *Postgres) NewDelivery(delivery *delivery) {}
 
 func (pgxdb *Postgres) NewSubscription(event event, endpointid string) {}
 
-var deliverybatch = &pgx.Batch{}
 var deliverytic = time.NewTicker(100 * time.Millisecond)
 
 type updatevars struct {
@@ -401,32 +400,32 @@ func batchdeliveries() {
 			}
 
 		case <-deliverytic.C:
-			if deliverybatch.Len() > 0 {
+			if len(batchlist.state) > 0 {
 				sendbatch()
-				*deliverybatch = pgx.Batch{}
+
 			}
 
 		}
 	}
 
 }
-func sendbatch() {
-	send := pgxdb.pool.SendBatch(context.Background(), deliverybatch)
-	if err := send.Close(); err != nil {
-		log.Fatal(err)
-	}
-}
 
 type batchdata struct {
-	state        string
-	attemptcount int
-	retryat      time.Time
-	deliveryid   string
-	attempt      attempt
-	delivery     *delivery
+	idindex      map[string]int
+	state        []string
+	attemptcount []int
+	retryat      []*time.Time
+	deliveryid   []string
+	attempttime  []time.Time
+	err          []*string
+	status       []int
+	duration     []int64
 }
 
-var batchlist []batchdata
+var batchlist = batchdata{idindex: make(map[string]int)}
+var batchlist2 = batchdata{idindex: make(map[string]int)}
+
+var batchquery string
 
 func (pgxdb *Postgres) Updatedelivery(state string, attempt attempt, delivery *delivery, attemptcount int) {
 
@@ -437,20 +436,65 @@ func (pgxdb *Postgres) Updatedelivery(state string, attempt attempt, delivery *d
 		str := attempt.err.Error()
 		e = &str
 	}
-	if state == delstatus.retry_wait {
-		retryat = delivery.retryAt
-		data := batchdata{state, attemptcount, retryat, delivery.id, attemptcount}
+	index, ok := batchlist.idindex[delivery.id]
+	retryat = delivery.retryAt
+	if ok {
 
-		query := `with deliveryrow as (UPDATE delivery SET state=$1,attemptcount=$2, retryat=$3 where id=$4 RETURNING delivery.id)
-		INSERT INTO attempt(deliveryid,attempttime,error,statuscode,durationms) SELECT id,$5, $6, $7, $8 FROM deliveryrow `
-		deliverybatch.Queue(query, state, attemptcount, retryat, delivery.id, attempt.timestamp, e, attempt.status, attempt.duration.Milliseconds())
+		batchlist.state[index] = state
+		batchlist.attemptcount[index] = attemptcount
+
+		batchlist.deliveryid[index] = delivery.id
+		batchlist.attempttime[index] = attempt.timestamp
+		batchlist.err[index] = e
+		batchlist.status[index] = attempt.status
+		batchlist.duration[index] = attempt.duration.Milliseconds()
+
+		batchlist.retryat[index] = &retryat
 
 	} else {
-		query := `with deliveryrow as (UPDATE delivery SET state=$1,attemptcount=$2  where id=$3 RETURNING delivery.id)
-		INSERT INTO attempt(deliveryid,attempttime,error,statuscode,durationms) SELECT id,$4, $5, $6, $7 FROM deliveryrow`
-		deliverybatch.Queue(query, state, attemptcount, delivery.id, attempt.timestamp, e, attempt.status, attempt.duration.Milliseconds())
 
+		batchlist.state = append(batchlist.state, state)
+		batchlist.attemptcount = append(batchlist.attemptcount, attemptcount)
+		batchlist.idindex[delivery.id] = len(batchlist.state) - 1
+		batchlist.deliveryid = append(batchlist.deliveryid, delivery.id)
+		batchlist.attempttime = append(batchlist.attempttime, attempt.timestamp)
+		batchlist.err = append(batchlist.err, e)
+		batchlist.status = append(batchlist.status, attempt.status)
+		batchlist.duration = append(batchlist.duration, attempt.duration.Milliseconds())
+
+		batchlist.retryat = append(batchlist.retryat, &retryat)
 	}
+	batchlist2.state = append(batchlist2.state, state)
+	batchlist2.attemptcount = append(batchlist2.attemptcount, attemptcount)
+	batchlist2.idindex[delivery.id] = len(batchlist2.state) - 1
+	batchlist2.deliveryid = append(batchlist2.deliveryid, delivery.id)
+	batchlist2.attempttime = append(batchlist2.attempttime, attempt.timestamp)
+	batchlist2.err = append(batchlist2.err, e)
+	batchlist2.status = append(batchlist2.status, attempt.status)
+	batchlist2.duration = append(batchlist2.duration, attempt.duration.Milliseconds())
+
+	batchlist2.retryat = append(batchlist2.retryat, &retryat)
+}
+func sendbatch() {
+
+	batchquery = `with deliveryrow as (UPDATE delivery 
+		SET state=batch.state,attemptcount=batch.attemptcount, retryat=batch.retryat 
+		FROM unnest($1::uuid[],$2::integer[],$3::timestamptz[],$4::varchar[])
+		AS batch(deliveryid,attemptcount,retryat,state)
+		WHERE delivery.id=batch.deliveryid ),
+		
+		INSERT INTO attempt(deliveryid,attempttime,error,statuscode,durationms) 
+		SELECT deliveryid,attempttime,err,status,duration
+		FROM unnest($5::uuid[],$6::timestamptz[],$7::varchar[],$8::integer[],$9::integer[])
+		AS batch(deliveryid,attempttime,err,status,duration)`
+
+	_, err := pgxdb.pool.Exec(context.Background(), batchquery, batchlist.deliveryid, batchlist.attemptcount, batchlist.retryat,
+		batchlist.state, batchlist2.deliveryid, batchlist2.attempttime, batchlist2.err, batchlist2.status, batchlist2.duration)
+	if err != nil {
+		log.Fatal(err)
+	}
+	batchlist = batchdata{idindex: make(map[string]int)}
+	batchlist2 = batchdata{idindex: make(map[string]int)}
 
 }
 func (pgxdb *Postgres) UpdateResource(event event) {}
