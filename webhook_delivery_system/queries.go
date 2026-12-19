@@ -448,8 +448,12 @@ func (pgxdb *Postgres) Updatedelivery(state string, attempt attempt, delivery *d
 		batchlist.err[index] = e
 		batchlist.status[index] = attempt.status
 		batchlist.duration[index] = attempt.duration.Milliseconds()
+		if state == delstatus.retry_wait {
 
-		batchlist.retryat[index] = &retryat
+			batchlist.retryat[index] = &retryat
+		} else {
+			batchlist.retryat[index] = nil
+		}
 
 	} else {
 
@@ -461,8 +465,13 @@ func (pgxdb *Postgres) Updatedelivery(state string, attempt attempt, delivery *d
 		batchlist.err = append(batchlist.err, e)
 		batchlist.status = append(batchlist.status, attempt.status)
 		batchlist.duration = append(batchlist.duration, attempt.duration.Milliseconds())
+		if state == delstatus.retry_wait {
 
-		batchlist.retryat = append(batchlist.retryat, &retryat)
+			batchlist.retryat = append(batchlist.retryat, &retryat)
+		} else {
+			batchlist.retryat = append(batchlist.retryat, nil)
+		}
+
 	}
 	batchlist2.state = append(batchlist2.state, state)
 	batchlist2.attemptcount = append(batchlist2.attemptcount, attemptcount)
@@ -481,7 +490,7 @@ func sendbatch() {
 		SET state=batch.state,attemptcount=batch.attemptcount, retryat=batch.retryat 
 		FROM unnest($1::uuid[],$2::integer[],$3::timestamptz[],$4::varchar[])
 		AS batch(deliveryid,attemptcount,retryat,state)
-		WHERE delivery.id=batch.deliveryid ),
+		WHERE delivery.id=batch.deliveryid )
 		
 		INSERT INTO attempt(deliveryid,attempttime,error,statuscode,durationms) 
 		SELECT deliveryid,attempttime,err,status,duration
