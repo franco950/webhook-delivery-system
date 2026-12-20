@@ -35,6 +35,7 @@ type configuration struct {
 	retrychansize  int
 	reducepacetime int
 	checkpacetime  int
+	numpollers     int
 }
 
 // set via trial and error
@@ -52,6 +53,7 @@ var configs = configuration{
 	tokencap:       500,
 	reducepacetime: 100,
 	checkpacetime:  10,
+	numpollers:     2,
 }
 
 type endpoint struct {

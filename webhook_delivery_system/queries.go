@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"log"
 	"os"
 	"strings"
@@ -19,7 +20,13 @@ type Postgres struct {
 }
 
 // stored data from the channel to db
+func getpollerid(resourceid string) int {
+	h := fnv.New64a()
+	h.Write([]byte(resourceid))
+	pollerid := h.Sum64() % uint64(configs.numpollers)
 
+	return int(pollerid)
+}
 func (pgxdb *Postgres) IngestData(ctx context.Context, tic <-chan time.Time, ingest *pgx.Batch, eventbornat time.Time, event event) error {
 	var newmessage any
 	if message, err := json.Marshal(event.message); err != nil {
@@ -30,11 +37,12 @@ func (pgxdb *Postgres) IngestData(ctx context.Context, tic <-chan time.Time, ing
 	resource := strings.Split(event.message, ".")
 	resourcetype := resource[0]
 	resourcestate := resource[1]
+	pollerid := getpollerid(event.resourceID)
 	query1 := "INSERT INTO resource(id,merchantid,resourcetype,resourcestate) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET resourcestate=$4"
 	ingest.Queue(query1, event.resourceID, event.merchantID, resourcetype, resourcestate)
 
-	query2 := "INSERT INTO event(id,eventtype,merchantid,resourceid,message,eventbornat) VALUES($1,$2,$3,$4,$5,$6);"
-	ingest.Queue(query2, event.id, event.message, event.merchantID, event.resourceID, newmessage, eventbornat)
+	query2 := "INSERT INTO event(id,eventtype,merchantid,resourceid,message,eventbornat,pollerid) VALUES($1,$2,$3,$4,$5,$6,$7);"
+	ingest.Queue(query2, event.id, event.message, event.merchantID, event.resourceID, newmessage, eventbornat, pollerid)
 
 	select {
 	case <-tic:
@@ -93,11 +101,14 @@ type poll struct {
 	time          time.Duration
 	numevents     int
 	numdeliveries int
+	pollerid      int
 }
 
 var pollchan = make(chan poll, 10000)
 
-func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
+// var pollsdone = make(chan int, configs.numpollers)
+
+func (pgxdb *Postgres) PollData(ctx context.Context, pollerid int) ([]*delivery, error) {
 	newpoll := poll{}
 	pollstart := time.Now()
 	newpoll.start = pollstart
@@ -111,16 +122,16 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 
 	allowedstates := []string{delstatus.queued, delstatus.delivering, delstatus.retry_wait}
 
-	query4b := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype,delivery.state  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) ORDER BY event.seq"
+	query4b := "SELECT delivery.id,delivery.eventid,delivery.endpointid,delivery.resourceid,event.eventbornat,event.eventtype,delivery.state  FROM delivery join event on delivery.eventid=event.id WHERE state = ANY($1) AND pollerid=$2 ORDER BY event.seq"
 	var query4 string
 	var args []string
 	var rows4 pgx.Rows
 	var err error
 
-	if restartflag == true {
+	if restartflag[pollerid] == true {
 		query4 = query4b
 		args = allowedstates
-		rows4, err = pgxdb.pool.Query(ctx, query4, args)
+		rows4, err = pgxdb.pool.Query(ctx, query4, args, pollerid)
 		if err != nil {
 			return nil, err
 		}
@@ -145,7 +156,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 
 	}
 
-	query0 := `WITH eventrows as (UPDATE event SET handled=true WHERE handled=false RETURNING *),
+	query0 := `WITH eventrows as (UPDATE event SET handled=true WHERE handled=false AND pollerid=$1 RETURNING *),
 
 	deliveryrows as (INSERT INTO delivery(eventid,endpointid,resourceid,state) 
 	SELECT eventrows.id,subscriptions.endpointid,eventrows.resourceid,'delivering' 
@@ -157,7 +168,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	SELECT deliveryrows.id,deliveryrows.eventid,deliveryrows.endpointid,deliveryrows.resourceid,event.eventbornat,event.eventtype,deliveryrows.state
 	FROM deliveryrows join event on event.id=deliveryrows.eventid
 	ORDER BY event.seq`
-	rows, err := pgxdb.pool.Query(ctx, query0)
+	rows, err := pgxdb.pool.Query(ctx, query0, pollerid)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +200,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 	attemptlist := []string{}
 	for _, delivery := range deliveries {
 		includelist = append(includelist, delivery.id)
-		if delcount[delivery] != delstatus.queued && restartflag == true {
+		if delcount[delivery] != delstatus.queued && restartflag[pollerid] == true {
 			attemptlist = append(attemptlist, delivery.id)
 
 		}
@@ -236,7 +247,7 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 			return nil, err
 		}
 	}
-	if len(includelist) > 0 && restartflag == true {
+	if len(includelist) > 0 && restartflag[pollerid] == true {
 		query6 := "UPDATE delivery set state='delivering' WHERE id = ANY($1);"
 		_, err = pgxdb.pool.Exec(ctx, query6, includelist)
 		if err != nil {
@@ -244,13 +255,15 @@ func (pgxdb *Postgres) PollData(ctx context.Context) ([]*delivery, error) {
 		}
 	}
 
-	restartflag = false
+	restartflag[pollerid] = false
 	newpoll.numdeliveries = len(deliveries)
 	newpoll.numevents = len(eventids)
+	newpoll.pollerid = pollerid
 
 	pollend := time.Since(pollstart)
 	newpoll.time = pollend
 	pollchan <- newpoll
+
 	return deliveries, nil
 }
 
@@ -302,6 +315,7 @@ func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, 
 }
 
 var deliverydone = make(chan struct{})
+var resultchan = make(chan []*delivery, 1000)
 
 func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*endpoint) {
 
@@ -311,7 +325,6 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 	var newactive []string
 	for {
 
-		var pollerr error
 		var deliveries []*delivery
 
 		select {
@@ -335,36 +348,52 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 			return
 
 		}
-		deliveries, pollerr = pgxdb.PollData(context.Background())
-		if pollerr != nil {
-			log.Fatal(pollerr)
-		} else {
 
-			for _, delivery := range deliveries {
-				newactive = append(newactive, delivery.id)
-				ep, ok := endpoints[delivery.endpointid]
-				if ok == false {
-					log.Fatal("error getting a deivery inside getdeliveries")
+		for id := range configs.numpollers {
 
-				} else if len(ep.queue) < configs.endpointcap {
-					if len(ep.deliverybank) == 0 {
-						ep.queue <- delivery
-					} else {
-						ep.deliverybank = append(ep.deliverybank, delivery)
-						flusher.Add(1)
-						ep.bankflush()
+			go func() {
+				result, pollerr1 := pgxdb.PollData(context.Background(), id)
+				if pollerr1 != nil {
 
-					}
+					log.Fatal(pollerr1)
 
+				} else {
+					resultchan <- result
+				}
+
+			}()
+
+		}
+		for range configs.numpollers {
+
+			results := <-resultchan
+			deliveries = append(deliveries, results...)
+		}
+
+		for _, delivery := range deliveries {
+			newactive = append(newactive, delivery.id)
+			ep, ok := endpoints[delivery.endpointid]
+			if ok == false {
+				log.Fatal("error getting a deivery inside getdeliveries")
+
+			} else if len(ep.queue) < configs.endpointcap {
+				if len(ep.deliverybank) == 0 {
+					ep.queue <- delivery
 				} else {
 					ep.deliverybank = append(ep.deliverybank, delivery)
 					flusher.Add(1)
+					ep.bankflush()
 
 				}
+
+			} else {
+				ep.deliverybank = append(ep.deliverybank, delivery)
+				flusher.Add(1)
 
 			}
 
 		}
+
 	}
 
 }

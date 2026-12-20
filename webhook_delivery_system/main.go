@@ -113,7 +113,7 @@ func logdrain() {
 }
 
 var pgxdb *Postgres
-var restartflag bool
+var restartflag = []bool{}
 
 func main() {
 	go http.ListenAndServe("localhost:6060", nil)
@@ -147,7 +147,10 @@ func main() {
 
 	go Generate(context.Background())
 	go pgxdb.Listener(context.Background())
-	restartflag = true
+	for range configs.numpollers {
+		restartflag = append(restartflag, true)
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	go pgxdb.Getdeliveries(ctx, endpointmap)
 	go batchdeliveries()

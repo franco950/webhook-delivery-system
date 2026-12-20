@@ -342,12 +342,12 @@ func poller(pollchan chan poll) {
 	}
 	defer f.Close()
 	file := csv.NewWriter(f)
-	headers := []string{"start", "pollduration", "numevents", "numdeliveries"}
+	headers := []string{"start", "pollduration", "numevents", "numdeliveries", "pollerid"}
 	file.Write([]string(headers))
 	tick := time.Now()
 	for row := range pollchan {
 		pollstart := strconv.Itoa(int(row.start.UnixMilli()))
-		err = file.Write([]string{pollstart, strconv.Itoa(int(row.time.Microseconds())), strconv.Itoa(row.numevents), strconv.Itoa(row.numdeliveries)})
+		err = file.Write([]string{pollstart, strconv.Itoa(int(row.time.Microseconds())), strconv.Itoa(row.numevents), strconv.Itoa(row.numdeliveries), strconv.Itoa(row.pollerid)})
 
 		if time.Since(tick) >= 1*time.Second {
 			file.Flush()
