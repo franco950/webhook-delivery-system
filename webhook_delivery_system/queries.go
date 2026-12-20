@@ -320,7 +320,7 @@ var resultchan = make(chan []*delivery, 1000)
 func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*endpoint) {
 
 	check := time.NewTicker(60 * time.Second)
-	flush := time.NewTicker(100 * time.Millisecond)
+	flush := time.NewTicker(20 * time.Millisecond)
 	defer check.Stop()
 	var newactive []string
 	for {
@@ -402,7 +402,7 @@ func (pgxdb *Postgres) NewDelivery(delivery *delivery) {}
 
 func (pgxdb *Postgres) NewSubscription(event event, endpointid string) {}
 
-var deliverytic = time.NewTicker(100 * time.Millisecond)
+var deliverytic = time.NewTicker(50 * time.Millisecond)
 
 type updatevars struct {
 	state        string
@@ -411,7 +411,7 @@ type updatevars struct {
 	attemptcount int
 }
 
-var updatechan = make(chan updatevars, 5000)
+var updatechan = make(chan updatevars, 10000)
 var batchdone = make(chan struct{})
 
 func batchdeliveries() {
