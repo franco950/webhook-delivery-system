@@ -15,3 +15,4 @@ run.log
 
 # large generated traces: regenerate with tracegen/tracegen.py
 tracegen/traces/**/events_300000_*.csv
+tracegen/traces/*
