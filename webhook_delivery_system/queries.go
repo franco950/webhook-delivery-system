@@ -316,11 +316,12 @@ func (pgxdb *Postgres) GetEndpoints(ctx context.Context) (map[string]*endpoint, 
 
 var deliverydone = make(chan struct{})
 var resultchan = make(chan []*delivery, 1000)
+var bankchan = make(chan *delivery, 1000)
 
-func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*endpoint) {
+func (pgxdb *Postgres) Getdeliveries(ctx context.Context) {
 
 	check := time.NewTicker(60 * time.Second)
-	flush := time.NewTicker(20 * time.Millisecond)
+
 	defer check.Stop()
 	var newactive []string
 	for {
@@ -329,16 +330,6 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 
 		select {
 		case <-notify:
-		case <-flush.C:
-			for _, ep := range endpoints {
-
-				if len(ep.deliverybank) > 0 {
-					ep.bankflush()
-
-				}
-
-			}
-			continue
 
 		case <-check.C:
 
@@ -372,25 +363,8 @@ func (pgxdb *Postgres) Getdeliveries(ctx context.Context, endpoints map[string]*
 
 		for _, delivery := range deliveries {
 			newactive = append(newactive, delivery.id)
-			ep, ok := endpoints[delivery.endpointid]
-			if ok == false {
-				log.Fatal("error getting a deivery inside getdeliveries")
 
-			} else if len(ep.queue) < configs.endpointcap {
-				if len(ep.deliverybank) == 0 {
-					ep.queue <- delivery
-				} else {
-					ep.deliverybank = append(ep.deliverybank, delivery)
-					flusher.Add(1)
-					ep.bankflush()
-
-				}
-
-			} else {
-				ep.deliverybank = append(ep.deliverybank, delivery)
-				flusher.Add(1)
-
-			}
+			bankchan <- delivery
 
 		}
 

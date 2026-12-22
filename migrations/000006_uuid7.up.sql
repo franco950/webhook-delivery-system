@@ -1,0 +1,4 @@
+ALTER TABLE delivery ALTER COLUMN id SET DEFAULT uuidv7();
+ALTER TABLE attempt ALTER COLUMN id SET DEFAULT uuidv7();
+
+

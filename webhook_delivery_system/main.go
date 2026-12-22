@@ -152,7 +152,8 @@ func main() {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	go pgxdb.Getdeliveries(ctx, endpointmap)
+	go pgxdb.Getdeliveries(ctx)
+	go allflush(endpointmap)
 	go batchdeliveries()
 
 	go performancetracker(metrics)

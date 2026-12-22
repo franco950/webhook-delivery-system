@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/maphash"
 	"io"
+	"log"
 	"path"
 	"sync/atomic"
 	"time"
@@ -393,6 +394,35 @@ func (endpoint *endpoint) getlaneid(delivery *delivery) int {
 
 var flusher atomic.Int32
 
+func allflush(endpointmap map[string]*endpoint) {
+	alltick := time.NewTicker(20 * time.Millisecond)
+	for {
+		select {
+		case <-alltick.C:
+			for _, ep := range endpoints {
+				if len(ep.deliverybank) > 0 {
+					ep.bankflush()
+
+				}
+
+			}
+		case delivery := <-bankchan:
+			ep, ok := endpointmap[delivery.endpointid]
+			if ok == false {
+				log.Fatal("error getting a deivery inside allflush")
+
+			} else {
+
+				ep.deliverybank = append(ep.deliverybank, delivery)
+				flusher.Add(1)
+
+				ep.bankflush()
+
+			}
+		}
+	}
+
+}
 func (ep *endpoint) bankflush() {
 
 	available := configs.endpointcap - len(ep.queue)
@@ -404,6 +434,8 @@ func (ep *endpoint) bankflush() {
 			ep.deliverybank = ep.deliverybank[1:]
 			flusher.Add(-1)
 
+		} else {
+			break
 		}
 	}
 

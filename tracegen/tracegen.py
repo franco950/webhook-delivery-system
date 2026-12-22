@@ -240,6 +240,7 @@ def simulate(merchants, routes, n, rate):
         for t, d in nxt:
             heapq.heappush(pending, (now + d, next(tiebreak), mid, rid, t))
 
+    last_ms, in_ms = -1, 0  # per-millisecond counter for the UUIDv7 rand_a field
     for k in range(n):
         now = k / rate
         remaining = n - k
@@ -264,16 +265,37 @@ def simulate(merchants, routes, n, rate):
         if not draining:
             schedule(now, mid, rid, etype)
         eps = [ep for ep, types in routes[mid] if etype in types]
+        at_ms = round(now * 1000)
+        in_ms = in_ms + 1 if at_ms == last_ms else 0
+        last_ms = at_ms
         rows.append({
             "seq": k,
-            "at_ms": round(now * 1000),
-            "event_id": str(uuid.UUID(int=rng.getrandbits(128), version=4)),
+            "at_ms": at_ms,
+            "event_id": uuid7(at_ms, in_ms, rng.getrandbits(128)),
             "merchant_id": mid,
             "resource_id": rid,
             "event_type": etype,
             "endpoints": "|".join(str(e) for e in sorted(eps)),
         })
     return rows
+
+
+UUID7_BASE_MS = 1_767_225_600_000  # 2026-01-01T00:00:00Z: fixed, so traces stay reproducible
+
+
+def uuid7(at_ms, in_ms, bits):
+    """Time-ordered UUIDv7 (RFC 9562) built from the trace schedule, not the clock.
+
+    48-bit timestamp = UUID7_BASE_MS + at_ms, 12-bit rand_a = position within
+    that millisecond (keeps ids strictly increasing in seq order), 62-bit
+    rand_b = low bits of the same rng draw the v4 ids used, so the rest of the
+    trace is unchanged.
+    """
+    if in_ms > 0xFFF:
+        sys.exit(f"uuid7: more than 4096 events in millisecond {at_ms}")
+    value = ((UUID7_BASE_MS + at_ms) << 80) | (0x7 << 76) | (in_ms << 64) \
+        | (0b10 << 62) | (bits & ((1 << 62) - 1))
+    return str(uuid.UUID(int=value))
 
 
 def check_order(rows):
