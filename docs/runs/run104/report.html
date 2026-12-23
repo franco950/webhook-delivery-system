@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capacity, Not Design</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{
+  color-scheme: light;
+  --plane:#f4f6f8; --surface:#fcfcfb; --surface-2:#eef1f4;
+  --ink:#0b0d0f; --ink-2:#4d545e; --muted:#858b95;
+  --grid:#e2e5ea; --axis:#c3c8d0; --rule:rgba(11,13,15,0.10);
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#d28e05; --s5:#7b5ee6; --s6:#c0407b;
+  --good:#0ca30c; --serious:#ec835a; --critical:#d03b3b; --good-ink:#006300;
+  --shadow:0 1px 2px rgba(11,13,15,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme: dark;
+    --plane:#0b0c0e; --surface:#1a1a19; --surface-2:#232427;
+    --ink:#ffffff; --ink-2:#c0c4cb; --muted:#868b93;
+    --grid:#2b2d31; --axis:#3a3d43; --rule:rgba(255,255,255,0.12);
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#9085e9; --s6:#d95a92;
+    --good-ink:#0ca30c; --shadow:none;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --plane:#0b0c0e; --surface:#1a1a19; --surface-2:#232427;
+  --ink:#ffffff; --ink-2:#c0c4cb; --muted:#868b93;
+  --grid:#2b2d31; --axis:#3a3d43; --rule:rgba(255,255,255,0.12);
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#9085e9; --s6:#d95a92;
+  --good-ink:#0ca30c; --shadow:none;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink);font-family:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1000px;margin:0 auto;padding:40px 24px 88px}
+.eyebrow{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.08;font-weight:600;letter-spacing:-.022em;margin:0 0 16px}
+.standfirst{font-size:18px;line-height:1.55;color:var(--ink-2);max-width:64ch;margin:0 0 28px}
+.runmeta{display:flex;flex-wrap:wrap;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-bottom:40px}
+.runmeta div{flex:1 1 130px;padding:12px 18px 12px 0;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;color:var(--ink-2)}
+.runmeta span{display:block;color:var(--muted);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:3px}
+section{margin-bottom:48px}
+h2{font-size:22px;font-weight:600;letter-spacing:-.016em;margin:0 0 8px}
+.lede{color:var(--ink-2);margin:0 0 20px;max-width:68ch}
+.panel{background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:22px 22px 16px;box-shadow:var(--shadow)}
+.panel+.panel{margin-top:18px}
+.panel-title{font-size:14.5px;font-weight:600;margin:0}
+.panel-note{font-size:12.5px;color:var(--muted);margin:2px 0 14px}
+.interp{margin:16px 0 0;padding:14px 0 0;border-top:1px solid var(--rule);font-size:14.5px;color:var(--ink-2);max-width:72ch}
+.interp strong{color:var(--ink);font-weight:600}
+.interp p{margin:0 0 10px}.interp p:last-child{margin:0}
+.checks{display:grid;gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+.check{background:var(--surface);display:grid;grid-template-columns:118px minmax(0,1fr);gap:16px;padding:14px 18px;align-items:start}
+.check h3{margin:0 0 3px;font-size:14.5px;font-weight:600}
+.check p{margin:0;font-size:13.5px;color:var(--ink-2);max-width:66ch}
+@media(max-width:560px){.check{grid-template-columns:1fr;gap:6px}}
+.chip{display:inline-flex;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;padding:3px 9px;border-radius:3px;border:1px solid currentColor;white-space:nowrap}
+.chip.pass{color:var(--good-ink)}.chip.fail{color:var(--critical)}.chip.part{color:var(--serious)}.chip.untested{color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin:0 0 12px;padding:0;list-style:none}
+.legend li{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-2)}
+.lk{width:16px;height:2px;border-radius:1px;flex:none}
+.lk.dash{background:repeating-linear-gradient(90deg,var(--ink-2) 0 4px,transparent 4px 7px)}
+.lk.dot{width:9px;height:9px;border-radius:50%}
+svg{display:block;width:100%;height:auto;overflow:visible}
+.chartbox{position:relative}
+.tt{position:absolute;pointer-events:none;opacity:0;transition:opacity .09s;background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:8px 10px;font-size:12px;min-width:150px;z-index:5;box-shadow:0 4px 14px rgba(0,0,0,.13)}
+.tt-h{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:5px}
+.tablescroll{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:right;padding:7px 12px 7px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:500}
+td{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+td:first-child{font-family:"IBM Plex Sans",sans-serif;color:var(--ink)}
+td.up{color:var(--good-ink)}td.down{color:var(--critical)}td.warn{color:var(--serious)}
+td.txt{font-family:"IBM Plex Sans",sans-serif;text-align:left;white-space:normal;min-width:220px}
+.ep-key{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:8px}
+ol.next{list-style:none;counter-reset:n;padding:0;margin:0;display:grid;gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+ol.next li{background:var(--surface);counter-increment:n;padding:14px 18px 14px 52px;position:relative}
+ol.next li:before{content:counter(n);position:absolute;left:18px;top:14px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;color:var(--muted);border:1px solid var(--rule);border-radius:3px;width:21px;height:21px;display:grid;place-items:center}
+ol.next h3{margin:0 0 3px;font-size:14.5px;font-weight:600}
+ol.next p{margin:0;font-size:13.5px;color:var(--ink-2);max-width:68ch}
+code{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.92em;background:var(--surface-2);padding:1px 5px;border-radius:3px}
+footer{border-top:1px solid var(--rule);padding-top:18px;color:var(--muted);font-size:12.5px;max-width:70ch}
+footer code{background:none;padding:0;color:var(--ink-2)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.shade{fill:var(--surface-2)}
+.mk{stroke:var(--ink-2);stroke-width:1;stroke-dasharray:3 3}
+.ann{fill:var(--ink-2);font:11px "IBM Plex Mono",monospace}
+.dl{font:600 11px "IBM Plex Sans",sans-serif;fill:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <p class="eyebrow">Runs 101–104 · 22 Dec 2026 · Kifaru Pay · 1,142 endpoints · 3,000/s, then the same traffic at 1,500/s and 2,250/s, 10 minutes each</p>
+  <h1>Capacity, Not Design</h1>
+  <p class="standfirst">
+    Fixing the bank flush didn't shorten the wait, and raising the connection limit made everything worse: the dispatcher used 3.3 cores instead of 2.3 and the database slowed with it.
+    The same traffic at half the rate meets D13's latency target with room to spare, p99 577 ms; at 2,250 events a second the steady state meets it too (p99 1.54 s from minute 2), and only start-up and the receiver's scripted outage break it.
+    On this laptop, the 3,000/s shortfall is CPU.
+  </p>
+
+  <div class="runmeta">
+    <div><span>Duplicates · out of order</span>0 · 0 in all four runs</div>
+    <div><span>1,500/s · p99, excl. ERPs</span>577 ms · 99.6% within 2 s</div>
+    <div><span>2,250/s · p99 whole run</span>3.11 s · 97.5% within 2 s</div>
+    <div><span>2,250/s · p99 minutes 2–9</span>1.54 s · 99.8% within 2 s</div>
+    <div><span>Ingest at 1,500 and 2,250/s</span>on schedule to the second</div>
+    <div><span>Changed</span>bank ownership (101), connection limit (102, reverted), trace rate (103–104)</div>
+  </div>
+
+  <section>
+    <p class="eyebrow">What these runs were for</p>
+    <h2>Is the p99 a design problem or a capacity problem?</h2>
+    <p class="lede">Run 100 left over a second between a poll finishing and the request starting. Run 101 tests the suspected cause (the bank flush sharing the poll's <code>select</code>); run 102 tests the next suspect (the 2,000-connection limit). Runs 103 and 104 replay the same traffic mix more slowly, to see whether the latency target is met when the machine has room.</p>
+    <div class="checks">
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>Order and exactly-once</h3>
+        <p>0 ordering violations across 1,500,906, 1,500,309, 755,303 and 1,130,381 pairs; 0 double successes; only ERP deliveries in flight at each stop.</p></div></div>
+      <div class="check"><span class="chip pass">✓ Pass</span><div><h3>p99 ≤ 2 s at 1,500 events a second</h3>
+        <p>p99 577 ms, p50 28 ms, 99.6% within 2 s, ingest exactly on schedule, polls of 5–9 ms.</p></div></div>
+      <div class="check"><span class="chip part">~ Steady state</span><div><h3>p99 ≤ 2 s at 2,250 events a second</h3>
+        <p>Whole run p99 3.11 s (97.5% within 2 s). From minute 2: p99 1.54 s, 99.8% within 2 s. Only 26 of 596 seconds had a p99 over 2 s.</p></div></div>
+      <div class="check"><span class="chip fail">✗ Fail</span><div><h3>p99 ≤ 2 s at 3,000 events a second</h3>
+        <p>Run 101 p99 7.64 s; run 102 p99 15.39 s and 118 s behind schedule at minute 9.</p></div></div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Runs 101 and 102</p>
+    <h2>The wait wasn't the bank, and more connections cost more CPU</h2>
+    <p class="lede">Part ③ is the time between a poll finishing and the request starting: the endpoint queue, the bank and the lanes.</p>
+    <div class="panel">
+      <p class="panel-title">The first-attempt wait in three parts, excluding ERPs and 641</p>
+      <div class="tablescroll"><table><thead><tr><th>Run</th><th>① wait for round p99</th><th>② round p99</th><th>③ p50</th><th>③ p99</th><th>Whole wait p99</th></tr></thead><tbody><tr><td>run 100 · 3,000/s, before</td><td>1.59 s</td><td>1.25 s</td><td>1.64 s</td><td>4.93 s</td><td>6.97 s</td></tr><tr><td>run 101 · bank with one owner</td><td>1.95 s</td><td>2.10 s</td><td>1.64 s</td><td>4.82 s</td><td>7.64 s</td></tr><tr><td>run 102 · 7,000 connections</td><td>2.62 s</td><td>2.37 s</td><td>1.89 s</td><td>13.97 s</td><td>15.39 s</td></tr><tr><td>run 103 · 1,500/s</td><td>94 ms</td><td>29 ms</td><td>2.2 ms</td><td>902 ms</td><td>577 ms</td></tr><tr><td>run 104 · 2,250/s</td><td>571 ms</td><td>578 ms</td><td>4.8 ms</td><td>2.67 s</td><td>3.11 s</td></tr></tbody></table></div>
+      <div class="interp">
+        <p><strong>Run 101: the bank now has one owner</strong>, its own 20 ms ticker, and no data race. Part ③ didn't move (p50 1.64 s), so the bank wasn't holding deliveries back.</p>
+        <p><strong>The goroutine dump showed where they were:</strong> 1,993 requests in flight, 1,075 waiting for a free connection, and 648 goroutines ready to run in <code>json.Marshal</code> with no CPU to run on. Every endpoint in this test is on one host, the local receiver, and <code>MaxConnsPerHost</code> was 2,000.</p>
+        <p><strong>Run 102 raised the limit to 7,000.</strong> 4,384 connections opened, the dispatcher's CPU rose from about 2.3 to 3.3 cores (the HTTP write loop alone took 41 of 60 seconds of samples), polls slowed from 153 ms to 662 ms on average, 2,591 lanes queued at the writer, and ingest fell 118 s behind. The limit was doing useful work: it kept the dispatcher from taking the database's CPU. It's back at 2,000.</p>
+      </div>
+    </div>
+    <div class="panel">
+      <p class="panel-title">How far behind schedule events were stored, at 3,000/s</p>
+      <ul class="legend"><li><span class="lk" style="background:var(--s3)"></span>run 100 · before</li><li><span class="lk" style="background:var(--s1)"></span>run 101 · bank owner</li><li><span class="lk" style="background:var(--s2)"></span>run 102 · 7,000 conns</li></ul>
+      <div class="chartbox" id="c2-box"><svg id="c2" viewBox="0 0 960 262" role="img" aria-label="median seconds stored behind schedule, runs 100 to 102">
+<line x1="64" x2="948" y1="236.0" y2="236.0" style="stroke:var(--grid)" />
+<text x="56" y="240.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">0 s</text>
+<line x1="64" x2="948" y1="183.0" y2="183.0" style="stroke:var(--grid)" />
+<text x="56" y="187.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">40 s</text>
+<line x1="64" x2="948" y1="130.0" y2="130.0" style="stroke:var(--grid)" />
+<text x="56" y="134.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">80 s</text>
+<line x1="64" x2="948" y1="77.0" y2="77.0" style="stroke:var(--grid)" />
+<text x="56" y="81.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">120 s</text>
+<line x1="64" x2="948" y1="24.0" y2="24.0" style="stroke:var(--grid)" />
+<text x="56" y="28.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">160 s</text>
+<line x1="64.0" x2="64.0" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="64.0" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+0 s</text>
+<line x1="152.4" x2="152.4" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="152.4" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+60 s</text>
+<line x1="240.8" x2="240.8" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="240.8" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+120 s</text>
+<line x1="329.2" x2="329.2" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="329.2" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+180 s</text>
+<line x1="417.6" x2="417.6" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="417.6" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+240 s</text>
+<line x1="506.0" x2="506.0" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="506.0" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+300 s</text>
+<line x1="594.4" x2="594.4" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="594.4" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+360 s</text>
+<line x1="682.8" x2="682.8" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="682.8" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+420 s</text>
+<line x1="771.2" x2="771.2" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="771.2" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+480 s</text>
+<line x1="859.6" x2="859.6" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="859.6" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+540 s</text>
+<line x1="948.0" x2="948.0" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="948.0" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+600 s</text>
+<line x1="64" x2="948" y1="236" y2="236" style="stroke:var(--axis)" />
+<polyline points="71.4,236.0 86.1,236.0 100.8,236.0 115.6,236.0 130.3,236.0 145.0,235.8 159.8,233.0 174.5,229.3 189.2,229.6 204.0,230.8 218.7,231.9 233.4,233.0 248.2,233.4 262.9,234.6 277.6,234.0 292.4,234.8 307.1,234.5 321.8,234.7 336.6,233.9 351.3,233.7 366.0,233.6 380.8,234.1 395.5,234.2 410.2,234.4 425.0,234.3 439.7,234.2 454.4,232.6 469.2,232.8 483.9,232.9 498.6,233.4 513.4,233.5 528.1,233.0 542.8,231.5 557.6,229.7 572.3,229.3 587.0,229.9 601.8,229.8 616.5,228.9 631.2,228.6 646.0,228.2 660.7,228.8 675.4,228.8 690.2,229.2 704.9,228.8 719.6,228.9 734.4,229.2 749.1,229.4 763.8,229.1 778.6,228.3 793.3,227.6 808.0,227.8 822.8,227.4 837.5,226.7 852.2,228.2 867.0,227.6 881.7,227.0 896.4,226.5 911.2,226.7 925.9,225.0 940.6,222.9" fill="none" style="stroke:var(--s3);stroke-width:2;stroke-linejoin:round" />
+<polyline points="71.4,236.0 86.1,236.0 100.8,236.0 115.6,236.0 130.3,236.0 145.0,235.8 159.8,234.7 174.5,232.4 189.2,233.5 204.0,233.9 218.7,234.4 233.4,234.4 248.2,232.9 262.9,231.8 277.6,232.9 292.4,231.9 307.1,229.1 321.8,227.4 336.6,227.6 351.3,226.7 366.0,224.9 380.8,223.4 395.5,223.7 410.2,223.2 425.0,223.2 439.7,222.4 454.4,222.2 469.2,220.7 483.9,220.1 498.6,219.2 513.4,218.3 528.1,218.8 542.8,218.5 557.6,217.5 572.3,217.2 587.0,216.8 601.8,216.3 616.5,216.6 631.2,216.2 646.0,215.6 660.7,215.9 675.4,216.4 690.2,214.7 704.9,212.9 719.6,211.0 734.4,209.4 749.1,208.8 763.8,208.7 778.6,208.2 793.3,208.9 808.0,209.2 822.8,208.9 837.5,209.0 852.2,208.2 867.0,207.9 881.7,206.9 896.4,205.6 911.2,205.1 925.9,204.5 940.6,204.4" fill="none" style="stroke:var(--s1);stroke-width:2;stroke-linejoin:round" />
+<polyline points="71.4,234.4 86.1,208.2 100.8,210.1 115.6,212.8 130.3,214.3 145.0,215.7 159.8,214.5 174.5,213.6 189.2,214.0 204.0,213.8 218.7,209.0 233.4,205.0 248.2,201.0 262.9,198.3 277.6,194.4 292.4,192.5 307.1,190.5 321.8,188.2 336.6,185.3 351.3,183.2 366.0,181.1 380.8,175.3 395.5,172.2 410.2,169.5 425.0,166.0 439.7,165.0 454.4,162.9 469.2,161.4 483.9,157.4 498.6,155.2 513.4,152.1 528.1,149.2 542.8,143.7 557.6,140.7 572.3,139.6 587.0,134.7 601.8,132.6 616.5,127.1 631.2,124.9 646.0,122.7 660.7,120.9 675.4,117.9 690.2,115.1 704.9,113.1 719.6,110.8 734.4,104.1 749.1,99.1 763.8,97.5 778.6,94.9 793.3,88.1 808.0,87.6 822.8,87.8 837.5,87.4 852.2,86.4 867.0,84.7 881.7,81.6 896.4,79.6 911.2,77.8 925.9,76.4 940.6,73.7" fill="none" style="stroke:var(--s2);stroke-width:2;stroke-linejoin:round" />
+<text x="946.6" y="77.7" style="font:600 11px IBM Plex Sans,sans-serif;fill:var(--ink)">run 102</text>
+<text x="946.6" y="208.4" style="font:600 11px IBM Plex Sans,sans-serif;fill:var(--ink)">run 101</text>
+<text x="946.6" y="226.9" style="font:600 11px IBM Plex Sans,sans-serif;fill:var(--ink)">run 100</text>
+<line id="c2-xh" x1="0" x2="0" y1="24" y2="236" style="stroke:var(--ink-2);stroke-width:1;opacity:0" />
+<rect id="c2-hit" x="64" y="24" width="884" height="212" fill="transparent" /></svg><div class="tt" id="c2-tt"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Runs 103 and 104</p>
+    <h2>Half the rate, a twelfth of the p99</h2>
+    <p class="lede">Same endpoint layout, receiver and code; the trace generator replays the same traffic mix at 1,500 and 2,250 events a second (fan-out 2.22, same class shares), 10 minutes each.</p>
+    <div class="panel">
+      <p class="panel-title">p99 first-attempt wait by time of storage, at three rates</p>
+      <p class="panel-note">Excluding ERPs. Log scale. Shaded: the receiver's scripted outage on some merchant backends, 60–150 s and 270–300 s after its first request.</p>
+      <ul class="legend"><li><span class="lk" style="background:var(--s2)"></span>3,000/s · run 100</li><li><span class="lk" style="background:var(--s1)"></span>2,250/s · run 104</li><li><span class="lk" style="background:var(--s3)"></span>1,500/s · run 103</li></ul>
+      <div class="chartbox" id="c1-box"><svg id="c1" viewBox="0 0 960 262" role="img" aria-label="p99 first-attempt wait by time of storage at 1,500, 2,250 and 3,000 events per second, excluding ERPs, log scale">
+<line x1="64" x2="948" y1="236.0" y2="236.0" style="stroke:var(--grid)" />
+<text x="56" y="240.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">10 ms</text>
+<line x1="64" x2="948" y1="175.0" y2="175.0" style="stroke:var(--grid)" />
+<text x="56" y="179.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">100 ms</text>
+<line x1="64" x2="948" y1="114.1" y2="114.1" style="stroke:var(--grid)" />
+<text x="56" y="118.1" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">1 s</text>
+<line x1="64" x2="948" y1="53.1" y2="53.1" style="stroke:var(--grid)" />
+<text x="56" y="57.1" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">10 s</text>
+<line x1="64" x2="948" y1="24.0" y2="24.0" style="stroke:var(--grid)" />
+<text x="56" y="28.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">30 s</text>
+<line x1="64.0" x2="64.0" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="64.0" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+0 s</text>
+<line x1="152.4" x2="152.4" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="152.4" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+60 s</text>
+<line x1="240.8" x2="240.8" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="240.8" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+120 s</text>
+<line x1="329.2" x2="329.2" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="329.2" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+180 s</text>
+<line x1="417.6" x2="417.6" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="417.6" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+240 s</text>
+<line x1="506.0" x2="506.0" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="506.0" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+300 s</text>
+<line x1="594.4" x2="594.4" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="594.4" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+360 s</text>
+<line x1="682.8" x2="682.8" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="682.8" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+420 s</text>
+<line x1="771.2" x2="771.2" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="771.2" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+480 s</text>
+<line x1="859.6" x2="859.6" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="859.6" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+540 s</text>
+<line x1="948.0" x2="948.0" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="948.0" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+600 s</text>
+<line x1="64" x2="948" y1="236" y2="236" style="stroke:var(--axis)" />
+<line x1="64" x2="948" y1="95.7" y2="95.7" style="stroke:var(--critical);stroke-width:1;stroke-dasharray:4 3" />
+<text x="944" y="90.7" text-anchor="end" style="fill:var(--critical);font:11px IBM Plex Mono,monospace">target · 2 s</text>
+<rect class="shade" x="152.4" y="24" width="132.6" height="212" />
+<line x1="152.4" x2="152.4" y1="20" y2="236" class="mk" />
+<text x="156.4" y="34.0" class="ann">receiver outage</text>
+<rect class="shade" x="461.8" y="24" width="44.2" height="212" />
+<line x1="461.8" x2="461.8" y1="20" y2="236" class="mk" />
+<text x="465.8" y="46.0" class="ann">outage</text>
+<polyline points="71.4,68.5 86.1,119.9 100.8,133.3 115.6,137.8 130.3,127.4 145.0,83.3 159.8,64.2 174.5,66.4 189.2,72.7 204.0,67.1 218.7,58.7 233.4,61.5 248.2,68.8 262.9,76.5 277.6,76.0 292.4,68.2 307.1,74.4 321.8,76.0 336.6,69.9 351.3,70.4 366.0,71.3 380.8,68.9 395.5,71.4 410.2,71.4 425.0,74.8 439.7,70.9 454.4,61.8 469.2,64.3 483.9,65.6 498.6,65.9 513.4,64.2 528.1,61.7 542.8,69.3 557.6,65.6 572.3,72.5 587.0,64.4 601.8,67.4 616.5,67.3 631.2,65.7 646.0,69.7 660.7,65.2 675.4,64.7 690.2,62.8 704.9,68.8 719.6,61.2 734.4,78.7 749.1,61.7 763.8,60.7 778.6,70.3 793.3,72.8 808.0,65.8 822.8,56.9 837.5,68.1 852.2,60.3 867.0,68.0 881.7,66.5 896.4,67.2 911.2,62.4 925.9,62.7 940.6,62.3" fill="none" style="stroke:var(--s2);stroke-width:2;stroke-linejoin:round" />
+<polyline points="71.4,73.9 86.1,81.8 100.8,147.7 115.6,149.9 130.3,150.3 145.0,73.7 159.8,72.9 174.5,99.0 189.2,145.5 204.0,147.5 218.7,146.6 233.4,144.3 248.2,147.8 262.9,146.0 277.6,141.8 292.4,137.6 307.1,122.8 321.8,105.3 336.6,142.3 351.3,134.0 366.0,148.6 380.8,142.2 395.5,143.6 410.2,148.6 425.0,120.5 439.7,139.9 454.4,146.5 469.2,144.8 483.9,112.6 498.6,97.5 513.4,133.6 528.1,130.3 542.8,146.1 557.6,139.5 572.3,147.4 587.0,135.4 601.8,134.3 616.5,146.3 631.2,140.9 646.0,145.5 660.7,145.8 675.4,142.5 690.2,148.4 704.9,138.8 719.6,132.5 734.4,121.9 749.1,146.9 763.8,145.9 778.6,123.2 793.3,149.2 808.0,142.7 822.8,111.1 837.5,125.2 852.2,145.7 867.0,145.9 881.7,140.8 896.4,114.3 911.2,106.2 925.9,94.1 940.6,134.0" fill="none" style="stroke:var(--s1);stroke-width:2;stroke-linejoin:round" />
+<polyline points="71.4,76.9 86.1,149.8 100.8,153.2 115.6,148.0 130.3,150.8 145.0,152.1 159.8,150.6 174.5,149.2 189.2,152.6 204.0,153.5 218.7,150.7 233.4,151.3 248.2,153.7 262.9,150.9 277.6,150.1 292.4,147.4 307.1,122.9 321.8,144.4 336.6,151.9 351.3,153.4 366.0,143.6 380.8,149.0 395.5,153.8 410.2,153.2 425.0,151.3 439.7,151.5 454.4,137.8 469.2,129.8 483.9,146.6 498.6,153.1 513.4,148.9 528.1,153.8 542.8,147.9 557.6,151.9 572.3,154.1 587.0,146.5 601.8,150.5 616.5,149.3 631.2,151.0 646.0,140.6 660.7,151.3 675.4,152.0 690.2,154.6 704.9,152.9 719.6,154.4 734.4,145.0 749.1,152.6 763.8,152.2 778.6,152.5 793.3,152.0 808.0,151.4 822.8,152.2 837.5,151.9 852.2,150.7 867.0,153.9 881.7,150.0 896.4,148.7 911.2,151.2 925.9,154.0 940.6,167.4" fill="none" style="stroke:var(--s3);stroke-width:2;stroke-linejoin:round" />
+<text x="946.6" y="66.3" style="font:600 11px IBM Plex Sans,sans-serif;fill:var(--ink)">3,000/s</text>
+<text x="946.6" y="138.0" style="font:600 11px IBM Plex Sans,sans-serif;fill:var(--ink)">2,250/s</text>
+<text x="946.6" y="171.4" style="font:600 11px IBM Plex Sans,sans-serif;fill:var(--ink)">1,500/s</text>
+<line id="c1-xh" x1="0" x2="0" y1="24" y2="236" style="stroke:var(--ink-2);stroke-width:1;opacity:0" />
+<rect id="c1-hit" x="64" y="24" width="884" height="212" fill="transparent" /></svg><div class="tt" id="c1-tt"></div></div>
+      <div class="interp">
+        <p><strong>At 1,500/s the p99 stays under a second after the first minute</strong>; its first seconds, like every run's, are slower while everything starts cold. <strong>At 2,250/s it stays under 2 s except at three moments:</strong> the first 15 seconds of start-up; about 59–70 s, when the receiver's outage starts and a wave of failures and backoffs briefly slows every class; and a few seconds near the end.</p>
+      </div>
+    </div>
+    <div class="panel">
+      <p class="panel-title">Average poll duration</p>
+      <p class="panel-note">Poller 0, per 10 seconds. Log scale.</p>
+      <ul class="legend"><li><span class="lk" style="background:var(--s2)"></span>3,000/s</li><li><span class="lk" style="background:var(--s1)"></span>2,250/s</li><li><span class="lk" style="background:var(--s3)"></span>1,500/s</li></ul>
+      <div class="chartbox" id="c3-box"><svg id="c3" viewBox="0 0 960 262" role="img" aria-label="average poll duration per 10 seconds, poller 0, log scale">
+<line x1="64" x2="948" y1="236.0" y2="236.0" style="stroke:var(--grid)" />
+<text x="56" y="240.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">1 ms</text>
+<line x1="64" x2="948" y1="165.3" y2="165.3" style="stroke:var(--grid)" />
+<text x="56" y="169.3" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">10 ms</text>
+<line x1="64" x2="948" y1="94.7" y2="94.7" style="stroke:var(--grid)" />
+<text x="56" y="98.7" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">100 ms</text>
+<line x1="64" x2="948" y1="24.0" y2="24.0" style="stroke:var(--grid)" />
+<text x="56" y="28.0" text-anchor="end" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">1 s</text>
+<line x1="64.0" x2="64.0" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="64.0" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+0 s</text>
+<line x1="152.4" x2="152.4" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="152.4" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+60 s</text>
+<line x1="240.8" x2="240.8" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="240.8" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+120 s</text>
+<line x1="329.2" x2="329.2" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="329.2" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+180 s</text>
+<line x1="417.6" x2="417.6" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="417.6" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+240 s</text>
+<line x1="506.0" x2="506.0" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="506.0" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+300 s</text>
+<line x1="594.4" x2="594.4" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="594.4" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+360 s</text>
+<line x1="682.8" x2="682.8" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="682.8" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+420 s</text>
+<line x1="771.2" x2="771.2" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="771.2" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+480 s</text>
+<line x1="859.6" x2="859.6" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="859.6" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+540 s</text>
+<line x1="948.0" x2="948.0" y1="236" y2="240" style="stroke:var(--axis)" />
+<text x="948.0" y="254" text-anchor="middle" style="fill:var(--muted);font:11px IBM Plex Mono,monospace">t+600 s</text>
+<line x1="64" x2="948" y1="236" y2="236" style="stroke:var(--axis)" />
+<polyline points="71.4,156.4 86.1,156.6 100.8,164.7 115.6,158.2 130.3,133.8 145.0,93.3 159.8,32.8 174.5,25.0 189.2,40.4 204.0,36.0 218.7,33.8 233.4,41.7 248.2,42.7 262.9,39.4 277.6,41.0 292.4,40.3 307.1,47.3 321.8,46.7 336.6,38.5 351.3,39.4 366.0,39.5 380.8,27.9 395.5,42.5 410.2,42.3 425.0,47.8 439.7,39.4 454.4,29.7 469.2,43.0 483.9,33.9 498.6,38.5 513.4,24.0 528.1,28.6 542.8,36.8 557.6,30.8 572.3,43.7 587.0,37.0 601.8,34.3 616.5,27.6 631.2,31.5 646.0,38.5 660.7,40.2 675.4,31.6 690.2,44.4 704.9,28.6 719.6,36.1 734.4,38.4 749.1,30.6 763.8,36.9 778.6,33.1 793.3,43.1 808.0,35.2 822.8,24.1 837.5,45.0 852.2,32.7 867.0,28.3 881.7,29.6 896.4,43.2 911.2,32.9 925.9,30.7 940.6,29.9" fill="none" style="stroke:var(--s2);stroke-width:2;stroke-linejoin:round" />
+<polyline points="71.4,141.8 86.1,164.7 100.8,179.5 115.6,182.1 130.3,180.0 145.0,176.7 159.8,88.2 174.5,177.2 189.2,179.0 204.0,179.0 218.7,178.1 233.4,171.4 248.2,172.6 262.9,177.2 277.6,171.4 292.4,162.4 307.1,174.2 321.8,150.3 336.6,167.2 351.3,160.3 366.0,174.6 380.8,166.3 395.5,158.7 410.2,173.0 425.0,123.8 439.7,160.0 454.4,167.9 469.2,170.7 483.9,146.6 498.6,68.7 513.4,157.0 528.1,146.3 542.8,170.3 557.6,170.0 572.3,173.4 587.0,154.8 601.8,147.0 616.5,162.1 631.2,164.4 646.0,167.6 660.7,168.6 675.4,165.3 690.2,176.7 704.9,156.6 719.6,164.4 734.4,151.5 749.1,174.6 763.8,173.0 778.6,175.0 793.3,172.2 808.0,167.9 822.8,96.9 837.5,154.6 852.2,166.6 867.0,169.6 881.7,166.3 896.4,130.6 911.2,116.4 925.9,67.8 940.6,142.6" fill="none" style="stroke:var(--s1);stroke-width:2;stroke-linejoin:round" />
+<polyline points="71.4,192.0 86.1,187.2 100.8,186.0 115.6,176.7 130.3,177.6 145.0,189.8 159.8,177.2 174.5,176.7 189.2,177.6 204.0,184.2 218.7,187.2 233.4,186.0 248.2,186.0 262.9,183.7 277.6,178.6 292.4,159.0 307.1,152.3 321.8,163.0 336.6,181.5 351.3,177.6 366.0,172.6 380.8,167.9 395.5,178.6 410.2,175.4 425.0,180.0 439.7,168.9 454.4,168.2 469.2,147.5 483.9,171.8 498.6,173.4 513.4,171.1 528.1,179.5 542.8,172.2 557.6,184.2 572.3,185.4 587.0,174.2 601.8,169.3 616.5,166.6 631.2,172.2 646.0,169.6 660.7,176.3 675.4,176.3 690.2,181.0 704.9,180.0 719.6,181.5 734.4,163.8 749.1,165.3 763.8,176.7 778.6,177.2 793.3,173.0 808.0,173.0 822.8,173.8 837.5,172.6 852.2,170.7 867.0,171.1 881.7,172.2 896.4,163.5 911.2,165.6 925.9,167.9 940.6,174.6" fill="none" style="stroke:var(--s3);stroke-width:2;stroke-linejoin:round" />
+<text x="946.6" y="33.9" style="font:600 11px IBM Plex Sans,sans-serif;fill:var(--ink)">3,000/s</text>
+<text x="946.6" y="146.6" style="font:600 11px IBM Plex Sans,sans-serif;fill:var(--ink)">2,250/s</text>
+<text x="946.6" y="178.6" style="font:600 11px IBM Plex Sans,sans-serif;fill:var(--ink)">1,500/s</text>
+<line id="c3-xh" x1="0" x2="0" y1="24" y2="236" style="stroke:var(--ink-2);stroke-width:1;opacity:0" />
+<rect id="c3-hit" x="64" y="24" width="884" height="212" fill="transparent" /></svg><div class="tt" id="c3-tt"></div></div>
+      <div class="interp"><p><strong>The one-second rounds are what overload looks like, not how the poll is built.</strong> With CPU to spare, a round takes 5–20 ms and each poller goes round about 25–50 times a second. Near the limit, a slow round leaves a bigger backlog, the next round is bigger and slower, and the poll settles into about one round a second, which is where every burst problem in runs 95–102 came from.</p></div>
+    </div>
+    <div class="panel">
+      <p class="panel-title">p99 per minute</p>
+      <div class="tablescroll"><table><thead><tr><th>Minute</th><th>1,500/s</th><th>2,250/s</th><th>2,250/s within 2 s</th><th>3,000/s (run 100)</th></tr></thead><tbody><tr><td>0</td><td>3.40 s</td><td>4.32 s</td><td>87.1%</td><td>4.05 s</td></tr><tr><td>1</td><td>249 ms</td><td>4.13 s</td><td>90.0%</td><td>7.71 s</td></tr><tr><td>2</td><td>598 ms</td><td>834 ms</td><td>99.8%</td><td>5.40 s</td></tr><tr><td>3</td><td>264 ms</td><td>387 ms</td><td>99.9%</td><td>5.26 s</td></tr><tr><td>4</td><td>462 ms</td><td>1.65 s</td><td>99.8%</td><td>6.83 s</td></tr><tr><td>5</td><td>262 ms</td><td>464 ms</td><td>99.8%</td><td>6.59 s</td></tr><tr><td>6</td><td>294 ms</td><td>390 ms</td><td>99.8%</td><td>6.27 s</td></tr><tr><td>7</td><td>257 ms</td><td>637 ms</td><td>99.9%</td><td>7.24 s</td></tr><tr><td>8</td><td>241 ms</td><td>969 ms</td><td>99.8%</td><td>8.24 s</td></tr><tr><td>9</td><td>237 ms</td><td>1.90 s</td><td>99.4%</td><td>6.90 s</td></tr></tbody></table></div>
+    </div>
+    <div class="panel">
+      <p class="panel-title">Run 104 (2,250/s) by endpoint profile</p>
+      <div class="tablescroll"><table><thead><tr><th>Profile</th><th>Deliveries</th><th>First p50</th><th>First p99</th><th>Within 2 s</th><th>Request p50</th></tr></thead><tbody><tr><td>A · merchant backends</td><td>944,712</td><td>32 ms</td><td>2.38 s</td><td>98.7%</td><td>102 ms</td></tr><tr><td>C · fraud vendor</td><td>480,265</td><td>57 ms</td><td>3.64 s</td><td>95.8%</td><td>151 ms</td></tr><tr><td>D · analytics (641)</td><td>1,350,000</td><td>49 ms</td><td>3.12 s</td><td>97.5%</td><td>51 ms</td></tr><tr><td>E · shared hosting</td><td>135,474</td><td>53 ms</td><td>8.05 s</td><td>95.3%</td><td>801 ms</td></tr><tr><td>F · ops notifiers</td><td>19,794</td><td>33 ms</td><td>2.35 s</td><td>98.6%</td><td>52 ms</td></tr></tbody></table></div>
+      <p class="panel-note">Shared hosting's p99 comes from its receiver: 800 ms responses and 3 requests at a time per endpoint.</p>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Capacity</p>
+    <h2>What the laptop can carry</h2>
+    <p class="lede">Every run here is on one 4-core, 15 W laptop that also runs the test receiver and the generator, as the brief allows.</p>
+    <div class="panel">
+      <div class="tablescroll"><table><thead><tr><th>Run</th><th>Load</th><th>Behind, min 9</th><th>p50</th><th>p99</th><th>Within 2 s</th><th>p99, min 2+</th><th>Go cores</th><th>DB / event</th></tr></thead><tbody><tr><td>run 100</td><td class='txt'>3,000/s</td><td>7 s</td><td>3.10 s</td><td>6.97 s</td><td>19.1%</td><td>6.95 s</td><td>2.24</td><td>0.93 ms</td></tr><tr><td>run 101</td><td class='txt'>3,000/s, 1 bank owner</td><td>23 s</td><td>3.20 s</td><td>7.64 s</td><td>18.8%</td><td>7.05 s</td><td>2.27–2.44</td><td>0.98 ms</td></tr><tr><td>run 102</td><td class='txt'>3,000/s, 7,000 conns</td><td>118 s</td><td>3.68 s</td><td>15.39 s</td><td>7.2%</td><td>10.04 s</td><td>3.30</td><td>1.11 ms</td></tr><tr><td>run 103</td><td class='txt'>1,500/s</td><td>0 s</td><td>28 ms</td><td>577 ms</td><td>99.6%</td><td>445 ms</td><td>1.12</td><td>0.74 ms</td></tr><tr><td>run 104</td><td class='txt'>2,250/s</td><td>0 s</td><td>43 ms</td><td>3.11 s</td><td>97.5%</td><td>1.54 s</td><td>1.49</td><td>0.75 ms</td></tr></tbody></table></div>
+      <div class="interp">
+        <p><strong>The cost per event grows in line with the rate.</strong> The dispatcher used 1.12, 1.49 and about 2.3 cores at 1,500, 2,250 and 3,000 events a second; database time was 0.74–0.75 ms per event until the machine was full, then 0.93 ms.</p>
+        <p><strong>A rough model:</strong> the processes that grow with load (Postgres, dispatcher, receiver) used about 1.8 ms of CPU per event at 3,000/s, on top of about 1.1 cores of everything else, against roughly 6.5 cores of usable capacity. That puts 2,250/s at about 79% busy; latency usually stays healthy to about 75–85%. The measured cost at 2,250/s was lower than the model assumed, so its steady-state limit is probably near 2,500 events a second.</p>
+        <p><strong>So D13 on this laptop:</strong> 3,000 events a second sustained for 10 minutes is met for throughput and correctness, not for latency; the latency target holds up to at least 2,250 events a second in steady state. Meeting it at 3,000 needs about twice the headroom: a dedicated database host and the receiver elsewhere, or less CPU per event.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Next</p>
+    <h2>Shocks, and cheaper events</h2>
+    <ol class="next">
+      <li><h3>Start-up and failure bursts</h3><p>At 2,250/s the only misses are the first 15 seconds and the moment an outage starts: thousands of lanes and connections doing the same thing at once.</p></li>
+      <li><h3>Fewer writes per event</h3><p>The <code>handled</code> update that can't be HOT, deliveries inserted and then updated, varchar event IDs.</p></li>
+      <li><h3>Less CPU per request</h3><p>The HTTP send path is now the dispatcher's largest cost, and about a quarter of its CPU is the scheduler waking about 15,000 mostly idle goroutines.</p></li>
+    </ol>
+  </section>
+
+  <footer>
+    Logs, in <code>webhook_delivery_system/</code>: run 101: <code>1797951862*</code> (trace <code>events_1800000_3000ps.csv</code>), run 102: <code>1797954117*</code> (trace <code>events_1800000_3000ps.csv</code>), run 103: <code>1797956709*</code> (trace <code>events_900000_1500ps.csv</code>), run 104: <code>1797959613*</code> (trace <code>events_1350000_2250ps.csv</code>).
+    Statement figures from <code>pg_stat_statements</code>, reset before each run. Counts, ordering and duplicates from the database after each run. Goroutine dumps: run 101 at t+7:29 (<code>goroutines_B.txt</code>), run 102 at minute 7, run 104 at t+5:16.
+    <code>cpu.pprof</code>: run 104, 60 s from t+5:20 (1.49 cores). Traces <code>events_900000_1500ps.csv</code> and <code>events_1350000_2250ps.csv</code> come from the same generator settings as the 3,000/s trace (seed 42, A600 B40 C1 D1 E300 F200), with time-ordered UUIDv7 event IDs.
+    Run 101 changed only the bank: <code>allflush</code> owns every endpoint's bank and receives deliveries over a channel. Run 102 changed only <code>MaxConnsPerHost</code>, <code>MaxIdleConns</code> and <code>MaxIdleConnsPerHost</code> (2,000 → 7,000); runs 103–104 are back at 2,000.
+  </footer>
+</div>
+<script>
+(function(){
+  const D={"c1": {"xmax": 600, "rows": [[5, 5.583, 4.561, 4.07], [15, 0.803, 3.384, 0.259], [25, 0.484, 0.28, 0.228], [35, 0.408, 0.259, 0.277], [45, 0.605, 0.254, 0.249], [55, 3.194, 4.585, 0.238], [65, 6.585, 4.732, 0.251], [75, 6.06, 1.769, 0.266], [85, 4.774, 0.305, 0.234], [95, 5.897, 0.283, 0.226], [105, 8.1, 0.293, 0.251], [115, 7.266, 0.319, 0.245], [125, 5.525, 0.28, 0.223], [135, 4.131, 0.299, 0.249], [145, 4.21, 0.351, 0.256], [155, 5.66, 0.411, 0.284], [165, 4.478, 0.718, 0.716], [175, 4.207, 1.39, 0.318], [185, 5.299, 0.344, 0.239], [195, 5.196, 0.471, 0.226], [205, 5.03, 0.272, 0.328], [215, 5.503, 0.345, 0.267], [225, 5.018, 0.327, 0.223], [235, 5.007, 0.271, 0.228], [245, 4.406, 0.784, 0.245], [255, 5.097, 0.377, 0.243], [265, 7.203, 0.294, 0.407], [275, 6.54, 0.314, 0.552], [285, 6.241, 1.055, 0.293], [295, 6.165, 1.872, 0.229], [305, 6.585, 0.477, 0.268], [315, 7.221, 0.541, 0.223], [325, 5.411, 0.299, 0.279], [335, 6.226, 0.383, 0.239], [345, 4.801, 0.284, 0.221], [355, 6.516, 0.446, 0.294], [365, 5.818, 0.465, 0.253], [375, 5.846, 0.296, 0.264], [385, 6.214, 0.363, 0.248], [395, 5.35, 0.304, 0.368], [405, 6.333, 0.302, 0.245], [415, 6.444, 0.342, 0.239], [425, 6.935, 0.273, 0.217], [435, 5.523, 0.393, 0.231], [445, 7.35, 0.498, 0.218], [455, 3.799, 0.745, 0.31], [465, 7.233, 0.29, 0.233], [475, 7.502, 0.3, 0.236], [485, 5.229, 0.709, 0.234], [495, 4.742, 0.265, 0.239], [505, 6.197, 0.34, 0.244], [515, 8.671, 1.12, 0.237], [525, 5.671, 0.656, 0.239], [535, 7.62, 0.303, 0.251], [545, 5.703, 0.301, 0.222], [555, 6.022, 0.365, 0.257], [565, 5.875, 0.99, 0.27], [575, 7.024, 1.345, 0.246], [585, 6.961, 2.126, 0.221], [595, 7.063, 0.471, 0.133]], "names": ["3,000/s \u00b7 run 100", "2,250/s \u00b7 run 104", "1,500/s \u00b7 run 103"], "colors": ["s2", "s1", "s3"], "hdr": "w10", "unit": "s"}, "c2": {"xmax": 600, "rows": [[5, -0.005, -0.014, 1.233], [15, -0.008, -0.013, 20.97], [25, -0.01, -0.015, 19.549], [35, -0.01, -0.011, 17.542], [45, 0.009, -0.007, 16.352], [55, 0.161, 0.121, 15.299], [65, 2.283, 0.992, 16.223], [75, 5.068, 2.751, 16.878], [85, 4.831, 1.869, 16.583], [95, 3.91, 1.599, 16.732], [105, 3.072, 1.192, 20.38], [115, 2.237, 1.17, 23.396], [125, 1.936, 2.36, 26.422], [135, 1.078, 3.191, 28.443], [145, 1.485, 2.352, 31.396], [155, 0.902, 3.086, 32.802], [165, 1.142, 5.176, 34.359], [175, 1.001, 6.509, 36.107], [185, 1.572, 6.357, 38.231], [195, 1.726, 6.989, 39.862], [205, 1.797, 8.399, 41.466], [215, 1.463, 9.494, 45.849], [225, 1.376, 9.305, 48.156], [235, 1.235, 9.664, 50.226], [245, 1.294, 9.64, 52.865], [255, 1.365, 10.299, 53.565], [265, 2.565, 10.389, 55.14], [275, 2.379, 11.511, 56.334], [285, 2.308, 11.995, 59.284], [295, 1.967, 12.654, 61.007], [305, 1.867, 13.334, 63.357], [315, 2.247, 13.007, 65.545], [325, 3.388, 13.21, 69.688], [335, 4.729, 13.944, 71.924], [345, 5.091, 14.169, 72.791], [355, 4.635, 14.482, 76.487], [365, 4.688, 14.898, 78.009], [375, 5.328, 14.614, 82.152], [385, 5.598, 14.93, 83.839], [395, 5.857, 15.373, 85.489], [405, 5.407, 15.183, 86.878], [415, 5.439, 14.772, 89.104], [425, 5.113, 16.065, 91.271], [435, 5.44, 17.412, 92.757], [445, 5.37, 18.896, 94.48], [455, 5.162, 20.088, 99.576], [465, 4.987, 20.51, 103.336], [475, 5.216, 20.613, 104.513], [485, 5.804, 20.946, 106.478], [495, 6.342, 20.444, 111.624], [505, 6.167, 20.245, 112.02], [515, 6.528, 20.427, 111.884], [525, 6.996, 20.383, 112.143], [535, 5.92, 21.003, 112.941], [545, 6.364, 21.227, 114.174], [555, 6.822, 21.928, 116.499], [565, 7.156, 22.941, 118.012], [575, 7.008, 23.301, 119.403], [585, 8.305, 23.799, 120.425], [595, 9.887, 23.869, 122.495]], "names": ["run 100 \u00b7 before", "run 101 \u00b7 bank owner", "run 102 \u00b7 7,000 conns"], "colors": ["s3", "s1", "s2"], "hdr": "w10", "unit": "lag"}, "c3": {"xmax": 600, "rows": [[5, 13.4, 21.5, 4.2], [15, 13.3, 10.2, 4.9], [25, 10.2, 6.3, 5.1], [35, 12.6, 5.8, 6.9], [45, 27.9, 6.2, 6.7], [55, 104.5, 6.9, 4.5], [65, 751.6, 123.3, 6.8], [75, 966.5, 6.8, 6.9], [85, 585.9, 6.4, 6.7], [95, 676.1, 6.4, 5.4], [105, 726.9, 6.6, 4.9], [115, 562.3, 8.2, 5.1], [125, 543.5, 7.9, 5.1], [135, 605.5, 6.8, 5.5], [145, 574.7, 8.2, 6.5], [155, 588.4, 11.0, 12.3], [165, 467.3, 7.5, 15.3], [175, 477.0, 16.3, 10.8], [185, 624.2, 9.4, 5.9], [195, 604.8, 11.8, 6.7], [205, 602.5, 7.4, 7.9], [215, 881.9, 9.7, 9.2], [225, 546.8, 12.4, 6.5], [235, 550.2, 7.8, 7.2], [245, 461.2, 38.7, 6.2], [255, 605.9, 11.9, 8.9], [265, 831.3, 9.2, 9.1], [275, 538.8, 8.4, 17.9], [285, 724.1, 18.4, 8.1], [295, 623.1, 233.2, 7.7], [305, 1017.5, 13.1, 8.3], [315, 860.8, 18.6, 6.3], [325, 658.1, 8.5, 8.0], [335, 800.9, 8.6, 5.4], [345, 525.5, 7.7, 5.2], [355, 655.5, 14.1, 7.5], [365, 714.4, 18.2, 8.8], [375, 890.0, 11.1, 9.6], [385, 782.3, 10.3, 8.0], [395, 623.6, 9.3, 8.7], [405, 590.3, 9.0, 7.0], [415, 780.4, 10.0, 7.0], [425, 514.0, 6.9, 6.0], [435, 861.4, 13.3, 6.2], [445, 674.0, 10.3, 5.9], [455, 626.4, 15.7, 10.5], [465, 805.5, 7.4, 10.0], [475, 656.5, 7.8, 6.9], [485, 744.5, 7.3, 6.8], [495, 537.4, 8.0, 7.8], [505, 693.2, 9.2, 7.8], [515, 995.7, 93.0, 7.6], [525, 505.1, 14.2, 7.9], [535, 753.0, 9.6, 8.4], [545, 869.0, 8.7, 8.3], [555, 833.3, 9.7, 8.0], [565, 534.1, 31.0, 10.6], [575, 747.7, 49.2, 9.9], [585, 804.5, 239.8, 9.2], [595, 824.1, 21.0, 7.4]], "names": ["3,000/s", "2,250/s", "1,500/s"], "colors": ["s2", "s1", "s3"], "hdr": "w10", "unit": "ms"}};
+  const fmtv=(x,u)=>{if(x===null||x===undefined)return '—'; if(u==='s'){return x<1?Math.round(x*1000)+' ms':x.toFixed(2)+' s';} if(u==='lag'){return x.toFixed(1)+' s';} if(u==='ms'){return x+' ms';} return x.toLocaleString()+(u?' '+u:'');};
+  function wire(id){
+    const svg=document.getElementById(id), hit=document.getElementById(id+'-hit'), xh=document.getElementById(id+'-xh'),
+          tt=document.getElementById(id+'-tt'), box=document.getElementById(id+'-box'), C=D[id];
+    hit.addEventListener('mousemove', ev=>{
+      const p=svg.createSVGPoint(); p.x=ev.clientX; p.y=ev.clientY;
+      const q=p.matrixTransform(svg.getScreenCTM().inverse());
+      const t=(q.x-64)/(948-64)*C.xmax;
+      let best=C.rows[0]; for(const r of C.rows) if(Math.abs(r[0]-t)<Math.abs(best[0]-t)) best=r;
+      const x=64+(948-64)*best[0]/C.xmax; xh.setAttribute('x1',x); xh.setAttribute('x2',x); xh.style.opacity=1;
+      const h=C.hdr==='min'?'minute '+Math.floor(best[0]/60):'t+'+(best[0]-5)+'–'+(best[0]+5)+' s';
+      let s='<div class="tt-h">'+h+'</div>';
+      C.names.forEach((nm,i)=>{s+='<div><span class="lk" style="display:inline-block;background:var(--'+C.colors[i]+')"></span> '+nm+' <b>'+fmtv(best[i+1],C.unit)+'</b></div>';});
+      tt.innerHTML=s;
+      const b=box.getBoundingClientRect(); let left=ev.clientX-b.left+14; if(left>b.width-220) left=ev.clientX-b.left-230;
+      tt.style.left=left+'px'; tt.style.top='30px'; tt.style.opacity=1;
+    });
+    hit.addEventListener('mouseleave', ()=>{tt.style.opacity=0; xh.style.opacity=0;});
+  }
+  Object.keys(D).forEach(wire);
+})();
+</script>
+</body>
+</html>

@@ -34,8 +34,10 @@ var Subscriptions = map[string][]string{}
 func readevents() {
 	//events_15000_200ps.csv
 	//events_300000_3000ps.csv
-	//events_1800000_3000ps
-	file, filerror := os.Open("../tracegen/traces/A600_B40_C1_D1_E300_F200_N3000/events_1800000_3000ps.csv")
+	//events_1800000_3000ps.csv
+	//events_900000_1500ps.csv
+	//events_1350000_2250ps.csv
+	file, filerror := os.Open("../tracegen/traces/A600_B40_C1_D1_E300_F200_N3000/events_1350000_2250ps.csv")
 	if filerror != nil {
 		panic(filerror)
 	}
