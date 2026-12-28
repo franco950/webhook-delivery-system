@@ -45,7 +45,7 @@ It serves six types of merchant:
 
 ## Assumptions
 
-- the payments core writes each event into the database (v1: an internal channel); the database is the only way in
+- the payments core writes each event into the database 
 - rate and concurrency limits for endpoints are unknown at registration
 - everything runs on one machine: Postgres 18, the dispatcher, the test receiver and the traffic generator (a 4-core, 8-thread, 15 W laptop)
 
@@ -105,13 +105,11 @@ v1 was fast because nothing left memory, and that was also its weakness: a crash
 
 ## How it works
 
-This section has three levels: the short version, then the vocabulary, then the full journey of an event with the code. Stop wherever you have enough.
-
 ### The short version
 
 A **webhook** is an HTTP request a payment company sends to a merchant's server when something happens: "payment captured", "refund settled". The merchant registers a URL (an **endpoint**), and we POST each event to it.
 
-That sounds simple until you add the real constraints:
+constraints:
 
 1. **Order matters.** If "refund settled" arrives before "refund created", the merchant's system breaks. Events about the same thing (a payment, a refund: a **resource**) must arrive in the order they happened.
 2. **Receivers differ wildly.** One endpoint answers in 50 ms and takes 1,000 requests at once. Another takes 5 s and only takes 2. Some go down for minutes. Nobody tells us their limits.
@@ -287,7 +285,7 @@ Some findings along the way:
 - **The checkpoint storm (run 95).** Costs climbed steadily through the run, and it wasn't the cache (98–100% hits). With a 1 GB WAL limit, Postgres forced checkpoints up to 8 a minute. After each one, random UUID keys made nearly every write copy a whole 8 KB page into the WAL again.
 - **Where the database time goes (run 99).** The poll took 46%, the writer 28% and ingest 26%: about 10 row writes and 15 index entries per event.
 - **One-second poll rounds are a symptom.** With CPU to spare, a round takes 5–20 ms. Near the limit, a slow round leaves a bigger backlog, so the next round is bigger and slower, until rounds settle at about one a second (run 104).
-- **Variance is large.** Three runs of identical code gave a p50 of 2.4, 4.2 and 0.3 s. A change is judged on more than one run, and the laptop must be plugged in: on battery the same code was 2–3× slower.
+- **Variance is large.** Three runs of identical code gave a p50 of 2.4, 4.2 and 0.3 s. A change is judged on more than one run.
 
 ## Schema
 
