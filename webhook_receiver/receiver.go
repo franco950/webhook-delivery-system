@@ -40,6 +40,7 @@ func genendpoint(profile profile) http.HandlerFunc {
 	endp6last.Store(time.Now().UnixNano())
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		fmt.Println("receiver reached")
 		select {
 		case merchantchan <- 1:
 		default:
@@ -69,7 +70,7 @@ func genendpoint(profile profile) http.HandlerFunc {
 			} else {
 
 				if randomhalf < 99 {
-
+					fmt.Println(r.Body)
 					w.WriteHeader(http.StatusAccepted)
 					json.NewEncoder(w).Encode("succcess on endpoint")
 
@@ -86,7 +87,7 @@ func genendpoint(profile profile) http.HandlerFunc {
 			}
 		} else if profile.profiletype == 5 {
 			if randomhalf < 70 {
-
+				fmt.Println(r.Body)
 				w.WriteHeader(http.StatusAccepted)
 				json.NewEncoder(w).Encode("succcess on endpoint ")
 
@@ -110,7 +111,7 @@ func genendpoint(profile profile) http.HandlerFunc {
 						<-merchantchan
 
 					} else {
-
+						fmt.Println(r.Body)
 						w.WriteHeader(http.StatusAccepted)
 						json.NewEncoder(w).Encode("succcess on endpoint 3")
 						endp6last.Store(time.Now().UnixNano())
@@ -118,7 +119,7 @@ func genendpoint(profile profile) http.HandlerFunc {
 
 					}
 				} else {
-
+					fmt.Println(r.Body)
 					w.WriteHeader(http.StatusAccepted)
 					json.NewEncoder(w).Encode("succcess on endpoint")
 
@@ -284,7 +285,7 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:    ":8080",
+		Addr:    ":8081",
 		Handler: (mux),
 	}
 	//internal errors
