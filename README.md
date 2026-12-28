@@ -380,7 +380,7 @@ For v2 to be complete:
 - **Database outages:** today a database error stops the process
 - **Retention:** old rows removed without slowing the dispatcher
 - **Merchant query API:** list, filter, detail, cached endpoint stats, replay
-- **Tests against a real database**
+- **Testing against the database**
 - **Duplicates at the receiver:** counted after a crash, not just bounded
 - **Start-up and outage bursts:** thousands of lanes doing the same thing at once are the last misses at 2,250/s
 
